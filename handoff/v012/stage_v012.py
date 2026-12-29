@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Stage the exact prior 112-file ZLabs input, STOP before host simulator patch, add only v0.12 real firmware entry. No flash or network access."""
+import argparse, pathlib, shutil, hashlib, subprocess
+P=pathlib.Path
+a=argparse.ArgumentParser()
+a.add_argument('--base',type=P,required=True,help='extracted original watchy-firmware folder')
+a.add_argument('--mite',type=P,required=True)
+a.add_argument('--gfx',type=P,required=True)
+a.add_argument('--work',type=P,required=True,help='new empty output directory')
+a.add_argument('--entry',type=P,default=P(__file__).resolve().parent/'Zhiyu')
+args=a.parse_args()
+for key in ['base','mite','gfx','work','entry']:setattr(args,key,getattr(args,key).resolve())
+if args.work.exists(): raise SystemExit('work directory must not exist; retain previous build')
+args.work.mkdir(parents=True)
+# Use user's exact frozen script, unchanged except stopping before host-only patch.
+script=args.base/'simulator/native_windows_zlabs/native_build.py'
+source=script.read_text(encoding='utf-8')
+marker='    run([sys.executable,ROOT/"simulator/interactive/patch_stage.py",s],env=env)'
+if source.count(marker)!=1:raise SystemExit('Unexpected stage shape')
+source=source.replace(marker,'    return sketch,s\n'+marker)
+ns={'__file__':str(script),'__name__':'watchy_stage'}
+exec(compile(source,str(script),'exec'),ns)
+mite=ns['check_deps'](args.mite,'https://github.com/Adammantium/MiteOS.git',ns['MITE'],False)
+gfx=ns['check_deps'](args.gfx,'https://github.com/adafruit/Adafruit-GFX-Library.git',ns['GFX'],False)
+sketch,src=ns['portable_stage'](args.work,mite,gfx)
+target=args.work/'Zhiyu'
+target.mkdir()
+shutil.copytree(src,target/'src')
+# Arduino automatically compiles all .cpp beneath src. The local v0.11 trick
+# puts raw inputs outside src and makes one translation unit per selected file.
+# Keep include tree separately as source-only (all nested cpp inert to Arduino).
+shutil.move(target/'src',args.work/'dep_src')
+(target/'src').mkdir()
+for f in ('Zhiyu.ino','d67_panel.hpp','sleep_runtime.hpp'):
+    shutil.copy2(args.entry/f,target/f)
+# Extra module headers shipped alongside the .ino; they may use portable header(s).
+for f in args.entry.glob('*.hpp'):
+    if f.name not in ('d67_panel.hpp','sleep_runtime.hpp'):shutil.copy2(f,target/f.name)
+units=[
+'mite_dep/gfx/Adafruit_GFX.cpp','ui/mite_inspired/navigation.cpp','ui/mite_theme_stockface/home.cpp',
+'ui/mite_theme_v2/navigation.cpp','ui/mite_theme_zh/adapter.cpp','ui/mite_theme_zh/zh_text.cpp',
+'portable/firmware_core.cpp','portable/view_model.cpp','mite_dep/shim/host_globals.cpp',
+'mite_dep/src/UI/AppPage.cpp','mite_dep/src/UI/Page.cpp','mite_dep/src/UI/TimerPage.cpp',
+'mite_dep/src/UI/Watchfaces/SEG7Watchface.cpp']
+for i,path in enumerate(units):
+    if not (args.work/'dep_src'/path).is_file():raise SystemExit('Missing unit: '+path)
+    (target/'src'/('unit%02d.cpp'%i)).write_text('#include "'+path+'"\n',encoding='utf-8')
+# All paths in include flags use explicit absolute paths; source files are untouched.
+paths=['','bridge/include','mite_dep/src','mite_dep/gfx','mite_dep/shim','ui/mite_theme_v2/upstream','ui/mite_theme_zh','ui/mite_theme_stockface']
+include_paths=[str(args.work/"dep_src"/p) for p in paths]
+if any(any(c.isspace() for c in p) for p in include_paths): raise SystemExit("Use a short ASCII working path without spaces (on Windows, a temporary subst drive is supported by the existing local build)")
+flags=" ".join("-I"+p for p in include_paths)
+(args.work/'include_flags.txt').write_text(flags,encoding='utf-8')
+print('TARGET',target)
+print('FLAGS',flags)
+print('No host patch, SDK or firmware flash applied.')

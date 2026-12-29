@@ -1,0 +1,7 @@
+ZLABS_CANONICAL_MANIFEST 112 files 2f0cfb91f4a607ce8b14bc5111140759722bd12f4c6d4ac3cff700eca9c6a851
+Compiling 1/28
+Compiling 8/28
+Compiling 15/28
+Compiling 22/28
+Native build linked 28 staged C++ units plus entry. 1623440 bytes.
+13/13 native controller groups PASS, actual frame pixels, refresh stability, privacy, timer, health, TF/manual audio, low battery, bounds.

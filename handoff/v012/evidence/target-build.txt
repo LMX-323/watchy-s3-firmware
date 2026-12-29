@@ -1,0 +1,42 @@
+Arduino CLI 1.3.1 / Arduino ESP32 3.3.5 / ESP32-S3, target build exit 0
+FQBN esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,FlashMode=dio
+compiler.c.elf.extra_flags=-Wl,--wrap=nvs_flash_init
+ZLABS_CANONICAL_MANIFEST 112 files 2f0cfb91f4a607ce8b14bc5111140759722bd12f4c6d4ac3cff700eca9c6a851
+Sketch uses 766503 bytes (24%) of program storage space. Maximum is 3145728 bytes.
+Global variables use 37464 bytes (11%) of dynamic memory, leaving 290216 bytes for local variables. Maximum is 327680 bytes.
+App-only size: 771840 bytes
+App-only SHA256: 89576816e51f251fc404e4b7b80c5821f4f9bc6843d07eee078e0459eb429ea4
+Sections:
+.rtc.text                  92   1611653120
+.rtc.force_fast             4   1611653212
+.rtc.data                5080   1342177792
+.rtc_noinit                 0   1342182872
+.rtc.force_slow            32   1342182872
+.rtc_reserved              40   1611661272
+.iram0.text             72863   1077363716
+.dram0.data             24504   1070162176
+.dram0.bss              12960   1070186680
+Retained records and linked key symbols:
+420037d8 0000001c t _GLOBAL__sub_I___wrap_nvs_flash_init
+500015a8 00000030 d _ZN3lab11sleepdetailL9rtcRecordE
+50000200 000013a4 D _ZN3lab13retainedPanelE
+4202a23c 00000008 T __wrap_nvs_flash_init
+403774a0 0000000d T esp_deep_sleep_try_to_start
+4202f3c0 000000c6 T esp_sleep_enable_ext1_wakeup_io
+4202ab98 00000007 T psramFound
+42013ef8 00000011 T usb_serial_jtag_is_connected
+Exact esp_psram_init symbol absent:
+absent
+psramFound disassembly (zero):
+4202ab98 <psramFound>:
+4202ab98:	004136        	entry	a1, 32
+4202ab9b:	020c      	movi.n	a2, 0
+4202ab9d:	f01d      	retw.n
+SDK RTC time configuration:
+CONFIG_RTC_CLK_SRC_INT_RC=y
+# CONFIG_RTC_CLK_SRC_EXT_CRYS is not set
+# CONFIG_RTC_CLK_SRC_EXT_OSC is not set
+# CONFIG_RTC_CLK_SRC_INT_8MD256 is not set
+CONFIG_LIBC_TIME_SYSCALL_USE_RTC_HRT=y
+CONFIG_NEWLIB_TIME_SYSCALL_USE_RTC_HRT=y
+No real board connected or flashed in this cloud build.
