@@ -1,0 +1,6 @@
+# v0.13 真机验证顺序
+0. 本地从 f07b2a4 的既有工具链重建，按 README app-only 0x10000 烧录前核对备份、分区、板型和 16MiB/无PSRAM；回读比对，确认 v013 两行 STATUS、默认全刷、C2=0。保留恢复路径，不擦除/写NVS/改分区，不动未验证的 GPIO21/40。正常应用状态 USB 枚举后先退出所有串口程序，重复 v0.12 已验证的 esptool --before usb-reset --after no-reset --connect-attempts 2 --no-stub flash-id（只读），不用按 BOOT；深睡 USB 不保证即时枚举。
+1. 时间恢复与偏好：USB 可信授时一次，选择 SLEEP OFF，等待绘制 ACK 后 RESTART；确认软件 reset、时间连续、pref_known=1/pref=0。重复 SLEEP ON 和 RESTART，保持 USB 防深睡。使用原已确认的看门狗复位手段（若安全/可控）分别验证 ON/OFF；不能模拟真正 watchdog 就注明未验证，不人为伪造原因。RTC 时钟无效时必须显示未同步/阻止深睡。拔线验证定时/按键唤醒以及 HOME，逐分钟确认 epoch 和偏好。真实失电仅在有安全操作方法时测试，否则明确待验证；不要拆电池或短接。PC 工具无信任参数只读，带 --trust-pc-clock 仅写无效时间，--restore-sleep on/off 仅明确选择冷启动未知偏好。证明不会覆盖已有 OFF 或重写有效时间。记录各 reset、wake、source、pref、sleep、epoch、前后偏差；短期不能代表长期漂移。
+2. C1 画质：保持 USB，SLEEP OFF，先 PARTIAL OFF / REFRESH，确认全刷基准；再 PARTIAL ON 等强制全刷 ACK。依次 PATTERN 0、1、2、1、3，每次等 ACK 再操作，记录 trace、实际屏幕照片、局刷次数、黑→白/白→黑残影，0与3视觉对照；随后 PATTERN OFF，测试分钟数字以及菜单正反选中各至少4次。测试周期 full fallback、关闭局刷和故障/超时恢复；对残影必须肉眼/照片判断，BUSY ACK不代表实际画质。明显残影即 C1 fail、PARTIAL OFF 恢复全刷，报告具体帧；C2 无论如何不开启（本版硬禁）。
+3. 中文维护页：上/下键分别打开/关闭深睡偏好，观察 USB、时间、唤醒原因；左下60秒维护、左上返回；从休眠唤醒后按 MENU+BACK 1.2s 确认不误跳页、深睡 OFF，测试 staggered/短按。保持通知、传感器等未授权外设关闭。记录是否存在 USB 串口打开引起复位；主机仅运行短时测试监控，退出再烧录。
+4. 在原仓库新一条 device-to-dot 分支提交 DEVICE-REPORT.md、可公开给当前私有项目的串口日志/屏幕证据及实际改动源码哈希。如任何测试需要用户按键、拍照或安全断电，请明确交待用户，不把未完成标为通过。优先验收三项，暂停 C2、BLE/其它外设功能。
