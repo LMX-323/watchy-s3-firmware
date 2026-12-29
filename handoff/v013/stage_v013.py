@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Stage the exact prior 112-file ZLabs input, STOP before host simulator patch, add only v0.13 real firmware entry. No flash or network access."""
-import argparse, pathlib, shutil, hashlib, subprocess
+import argparse, os, pathlib, shutil, hashlib, subprocess
 P=pathlib.Path
 a=argparse.ArgumentParser()
 a.add_argument('--base',type=P,required=True,help='extracted original watchy-firmware folder')
@@ -8,16 +8,26 @@ a.add_argument('--mite',type=P,required=True)
 a.add_argument('--gfx',type=P,required=True)
 a.add_argument('--work',type=P,required=True,help='new empty output directory')
 a.add_argument('--entry',type=P,default=P(__file__).resolve().parent/'Zhiyu')
+a.add_argument('--face', choices=('stock', 'd'), default='stock',
+               help='d: rounded 2-bit home face and experimental SSD1681 four-gray full refresh')
 args=a.parse_args()
 for key in ['base','mite','gfx','work','entry']:setattr(args,key,getattr(args,key).resolve())
 if args.work.exists(): raise SystemExit('work directory must not exist; retain previous build')
 args.work.mkdir(parents=True)
-# Use user's exact frozen script, unchanged except stopping before host-only patch.
+# Reuse the frozen staging function and stop before the host-only patch.
 script=args.base/'simulator/native_windows_zlabs/native_build.py'
 source=script.read_text(encoding='utf-8')
 marker='    run([sys.executable,ROOT/"simulator/interactive/patch_stage.py",s],env=env)'
 if source.count(marker)!=1:raise SystemExit('Unexpected stage shape')
 source=source.replace(marker,'    return sketch,s\n'+marker)
+if os.name == 'nt':
+    # WindowsPath compares case-insensitively. Sort the intermediate manifest
+    # by POSIX name, in the temporary project only, to reproduce the Linux hash.
+    write='        f.write_bytes((normalize+txt).encode("utf-8"))'
+    if source.count(write)!=1:raise SystemExit('Unexpected stage normalizer')
+    old='files=sorted(p for p in out.rglob("*") if p.is_file())'
+    new='files=sorted((p for p in out.rglob("*") if p.is_file()),key=lambda p:p.relative_to(out).as_posix())'
+    source=source.replace(write, f'        if f.parent.name=="miteos_dependency_locked_soft": txt=txt.replace({old!r},{new!r})\n'+write)
 ns={'__file__':str(script),'__name__':'watchy_stage'}
 exec(compile(source,str(script),'exec'),ns)
 mite=ns['check_deps'](args.mite,'https://github.com/Adammantium/MiteOS.git',ns['MITE'],False)
@@ -50,6 +60,10 @@ paths=['','bridge/include','mite_dep/src','mite_dep/gfx','mite_dep/shim','ui/mit
 include_paths=[str(args.work/"dep_src"/p) for p in paths]
 if any(any(c.isspace() for c in p) for p in include_paths): raise SystemExit("Use a short ASCII working path without spaces (on Windows, a temporary subst drive is supported by the existing local build)")
 flags=" ".join("-I"+p for p in include_paths)
+if args.face == 'd':
+    from face_d.stage_face import install
+    install(args.work/'dep_src/ui/mite_theme_stockface')
+    flags += " -DWATCHY_D67_FACE_D=1"
 (args.work/'include_flags.txt').write_text(flags,encoding='utf-8')
 print('TARGET',target)
 print('FLAGS',flags)

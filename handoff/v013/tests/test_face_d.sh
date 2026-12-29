@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Run with the original extracted watchy-firmware and --face d work directory.
+set -euo pipefail
+base=${1:?expected path to watchy-firmware}
+stage=${2:?expected staged directory}
+tests=$(cd "$(dirname "$0")" && pwd)
+build=$(mktemp -d)
+trap 'rm -rf "$build"' EXIT
+shim=$base/ui/mite_theme_v2/upstream/host
+mock=$base/target/expanded_locked/mock
+cat "$shim/Arduino.h" "$mock/Arduino.h" > "$build/Arduino.h"
+cp "$shim/Print.h" "$mock/esp_timer.h" "$mock/sdkconfig.h" "$build"
+read -r -a includes < <(cat "$stage/include_flags.txt"; echo)
+flags=(-std=c++11 -Os -ffunction-sections -fdata-sections -DARDUINO=100
+       -DARDUINO_ARCH_ESP32=1 -DARDUINO_USB_CDC_ON_BOOT=1 -DARDUINO_USB_MODE=1
+       -DWATCHY_EXPANDED_DIAGNOSTIC_ONLY=1 -DWATCHY_MITE_DEPENDENCY_DIAGNOSTIC_ONLY=1
+       -Wno-multichar -Wno-overflow -Wno-literal-suffix -I"$build" "${includes[@]}")
+for source in "$stage"/Zhiyu/src/unit*.cpp; do
+  g++ "${flags[@]}" -c "$source" -o "$build/$(basename "$source").o"
+done
+for test in test_face_d test_maintenance; do
+  g++ "${flags[@]}" "$tests/$test.cpp" "$build"/*.o -Wl,--gc-sections -o "$build/$test"
+done
+"$build/test_maintenance"
+"$build/test_face_d" "$build/input.raw"
+g++ -std=c++17 -Wall -Wextra -Werror "$tests/test_d67.cpp" -o "$build/test_d67"
+"$build/test_d67" "$build/input.raw" "$build/face.pgm"
+echo "fcad4af82e35dd9a07df0b4c40161e5cd1171b5040ba3395e19daff721f35227  $build/face.pgm" | sha256sum -c -
+if [[ -n ${3:-} ]]; then cp "$build/face.pgm" "$3"; fi
