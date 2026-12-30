@@ -32,8 +32,8 @@ std::vector<uint8_t> body(uint8_t uid){std::vector<uint8_t> v={0,uid,0,0,0};appe
 void response(Session&s,const std::vector<uint8_t>&v,size_t begin=0,size_t end=SIZE_MAX){
     for(size_t i=begin;i<v.size()&&i<end;++i)s.incoming(s.epoch(),10,false,&v[i],1,1000,0);
 }
-void source(Session&s,Wire&w,uint8_t uid,const char*app){
-    note(s,uid);s.poll(1000);control(w,uid,false);ack(s);response(s,id(uid,app));
+void source(Session&s,Wire&w,uint8_t uid,const char*app,uint8_t event=0){
+    note(s,uid,event);s.poll(1000);control(w,uid,false);ack(s);response(s,id(uid,app));
 }
 void check(Session&s,size_t count,const char*latest){assert(s.inbox().count()==count);if(count){Note n{};assert(s.inbox().get(0,n));assert(std::string(n.text)==latest);}}
 void defaultHidden(){
@@ -67,10 +67,43 @@ void disableInFlight(){
         Note old{};assert(s.inbox().get(1,old)&&old.text[0]==0);s.setPreview(false);check(s,2,"");
     }
 }
+void duplicatePreview(){
+    Wire w;Session s(w);start(s);s.setPreview(true);
+    source(s,w,1,"com.tencent.xin");s.poll(1000);control(w,1,true);ack(s);response(s,body(1));
+    check(s,1,"PRIVATE: SECRET");assert(s.takeAlert());
+    const auto serial=s.inbox().changeSerial();const auto writes=w.writes.size();
+    // Duplicate Add: ignored, no transport or UI changes.
+    note(s,1);s.poll(1000);assert(w.writes.size()==writes&&s.inbox().changeSerial()==serial);
+    // Duplicate Modified: ID revalidated and body fetched, but no intermediate
+    // empty preview or duplicate final content, no serial increment/alert.
+    source(s,w,1,"com.tencent.xin",1);check(s,1,"PRIVATE: SECRET");assert(s.inbox().changeSerial()==serial);
+    s.poll(1000);control(w,1,true);ack(s);response(s,body(1));
+    check(s,1,"PRIVATE: SECRET");assert(s.inbox().changeSerial()==serial&&!s.takeAlert());
+    // True Modified: publish exactly once when complete.
+    source(s,w,1,"com.tencent.xin",1);check(s,1,"PRIVATE: SECRET");assert(s.inbox().changeSerial()==serial);
+    s.poll(1000);control(w,1,true);ack(s);auto changed=body(1);changed.back()='!';
+    response(s,changed,0,changed.size()-1);check(s,1,"PRIVATE: SECRET");assert(s.inbox().changeSerial()==serial);
+    response(s,changed,changed.size()-1);check(s,1,"PRIVATE: SECRE!");assert(s.inbox().changeSerial()==serial+1&&!s.takeAlert());
+    // Identity change: clear old text immediately; never preserve text across a
+    // different source; reject non-whitelisted IDs, never request their bodies.
+    source(s,w,1,"com.tencent.mqq",1);check(s,1,"");assert(s.inbox().changeSerial()==serial+2);
+    s.poll(1000);control(w,1,true);ack(s);response(s,body(1));check(s,1,"PRIVATE: SECRET");
+    source(s,w,1,"com.other.untrusted",1);check(s,0,"");const auto noBody=w.writes.size();s.poll(1000);assert(w.writes.size()==noBody);
+}
+void duplicatePrivacyOff(){
+    Wire w;Session s(w);start(s);s.setPreview(true);
+    source(s,w,1,"com.tencent.xin");s.poll(1000);control(w,1,true);ack(s);response(s,body(1));check(s,1,"PRIVATE: SECRET");
+    const auto serial=s.inbox().changeSerial();
+    source(s,w,1,"com.tencent.xin",1);s.poll(1000);control(w,1,true);ack(s);const auto r=body(1);response(s,r,0,11);
+    s.setPreview(false);check(s,1,"");assert(s.inbox().changeSerial()==serial+1);
+    s.setPreview(true);response(s,r,11);check(s,1,"");assert(s.inbox().changeSerial()==serial+1);
+    s.setPreview(false);source(s,w,1,"com.tencent.xin",1);const auto n=w.writes.size();s.poll(1000);
+    check(s,1,"");assert(w.writes.size()==n&&s.inbox().changeSerial()==serial+1);
+}
 void disconnect(){
     Wire w;Session s(w);start(s);s.setPreview(true);source(s,w,1,"com.tencent.xin");s.poll(1000);control(w,1,true);ack(s);
     const auto e=s.epoch();s.disconnected(e);check(s,0,"");const auto r=body(1);s.incoming(e,10,false,r.data(),r.size(),110,0);
     start(s);source(s,w,2,"com.openai.chat");const auto n=w.writes.size();s.poll(1000);assert(w.writes.size()==n);check(s,1,"");
 }
 }
-int main(){defaultHidden();explicitPreview();disableBeforeDispatch();disableInFlight();disconnect();std::cout<<"ANCS privacy: 5 groups PASS, including all 24 in-flight byte splits\n";}
+int main(){defaultHidden();explicitPreview();disableBeforeDispatch();disableInFlight();disconnect();duplicatePreview();duplicatePrivacyOff();std::cout<<"ANCS privacy: 7 groups PASS, including all 24 in-flight byte splits\n";}

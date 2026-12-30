@@ -17,7 +17,7 @@ struct SettingsData {
  bool bleEnabled=false,bleReady=false,bleFault=false,bleChallenge=false,blePreview=false;
  uint32_t bleNumber=0;
  bool wifiOn=false,wifiConnected=false,wifiKnown=false,wifiAwake=false,wifiProvision=false,wifiError=false;
- bool batteryKnown=false;unsigned batteryPct=0;
+ bool batteryKnown=false;unsigned batteryBars=0;
 };
 struct SettingsRow {const char* label=nullptr;char value[24]{};SettingsIntent action=SettingsIntent::None;};
 struct SettingsRows {
@@ -68,7 +68,7 @@ inline SettingsRows settingsRows(SettingsPage page,const SettingsData& d){
   if(d.wifiProvision)r.add("电脑连接","USB");break;
  case SettingsPage::Battery:
   if(d.caps.battery){
-   char b[8];snprintf(b,sizeof b,"%u%%",d.batteryPct<=100?d.batteryPct:100);
+   char b[8];snprintf(b,sizeof b,"%u/3",d.batteryBars<=3?d.batteryBars:3);
    r.add("电量",d.batteryKnown?b:"状态未知");
   }break;
  }

@@ -9,6 +9,7 @@ def patch_entry(path: Path):
         text=text.replace(a,b)
     edit('#include "maintenance_view.hpp"','#include "maintenance_view.hpp"\n#include "settings_view.hpp"')
     edit('uint8_t settingsPage=0;','SettingsList settingsList;')
+    edit('state.charging=o.charging;\n  if(nav.state().page==mite::Page::Home)dirty=true;','state.charging=o.charging;\n  if(nav.state().page==mite::Page::Home || (nav.state().page==mite::Page::Settings&&settingsList.page()==SettingsPage::Battery))dirty=true;')
     edit('void status(){', '''SettingsData settingsData(){
   SettingsData d;d.pref=prefs;
   const auto v=maintenance();
@@ -25,7 +26,7 @@ def patch_entry(path: Path):
   d.wifiKnown=wifiOwner.observationKnown();d.wifiAwake=wifiOwner.awakeRequired();
   d.wifiProvision=wifiOwner.phase()==WifiPhase::Provision;d.wifiError=wifiOwner.phase()==WifiPhase::Error;
 #endif
-  // Battery entry is intentionally absent unless a real battery settings provider exists.
+  d.caps.battery=true;d.batteryKnown=state.batteryBarsKnown;d.batteryBars=state.batteryBars;
   return d;
 }
 void status(){''')

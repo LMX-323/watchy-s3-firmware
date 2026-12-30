@@ -162,14 +162,14 @@ bool batteryIdle(){
   return enabled&&!renderFault&&!panel.fault()&&!panel.busy()&&!dirty&&!pendingPartial&&!patternMode&&completedRevision==drawnRevision&&drawnRevision;
 }
 void applyBattery(battery::Observation o){
-  if(state.batteryKnown==o.known&&state.batteryPct==o.pct&&state.chargingKnown==o.chargeKnown&&state.charging==o.charging)return;
-  state.batteryKnown=o.known;state.batteryPct=o.pct;state.chargingKnown=o.chargeKnown;state.charging=o.charging;
+  if(state.batteryBarsKnown==o.known&&state.batteryBars==o.bars&&state.chargingKnown==o.chargeKnown&&state.charging==o.charging)return;
+  state.batteryBarsKnown=o.known;state.batteryBars=o.bars;state.chargingKnown=o.chargeKnown;state.charging=o.charging;
   if(nav.state().page==mite::Page::Home)dirty=true;
 }
 void saveBatteryJournal(){
   const auto j=batteryRuntime.journal();
   rtcBattery.magic=0;rtcBattery.sampleEpoch=j.sampleEpoch;rtcBattery.calibration=j.calibration;
-  rtcBattery.flags=j.flags;rtcBattery.pct=j.pct;rtcBattery.checksum=j.checksum;rtcBattery.complement=j.complement;
+  rtcBattery.flags=j.flags;rtcBattery.bars=j.bars;rtcBattery.checksum=j.checksum;rtcBattery.complement=j.complement;
   rtcBattery.magic=j.magic;
 }
 void restoreBattery(){
@@ -186,8 +186,8 @@ void commandLine(const char* b){
     if(!batteryIdle()||!batteryRuntime.raw(millis(),sleep.usbConnected()))Serial.println("BAT RAW rejected: wait for healthy idle frame and rate limit");
   }
   else if(!strcmp(b,"BAT ON")){
-    if(!batteryIdle()||!batteryRuntime.start())Serial.println("BAT ON rejected: healthy idle frame and verified calibration/polarity required");
-    else {saveBatteryJournal();Serial.println("BAT ON: coarse voltage proxy, not measured SOC; retained in verified RTC");}
+    if(!batteryIdle()||!batteryRuntime.start())Serial.println("BAT ON rejected: healthy idle frame required");
+    else {saveBatteryJournal();Serial.println("BAT ON: rough voltage bars, not measured SOC; retained in verified RTC");}
   }
   else if(!strcmp(b,"BAT OFF")){batteryRuntime.stop();saveBatteryJournal();applyBattery(battery::Observation{});Serial.println("BAT OFF");}
   else if(!strcmp(b,"REFRESH")){dirty=true;forceFull=true;}
@@ -316,8 +316,8 @@ void tick(){
       battery::Observation observed;
       const bool usb=sleep.usbConnected();
       // Fail closed if USB appears between 60-second samples.
-      if(usb&&(state.batteryKnown||(batteryRuntime.journal().flags&2u))){batteryRuntime.invalidateCache();saveBatteryJournal();applyBattery(battery::Observation{});}
-      if(batteryRuntime.clockInvalid(epoch)){batteryRuntime.stop();saveBatteryJournal();applyBattery(battery::Observation{});}
+      if(usb&&(state.batteryBarsKnown||(batteryRuntime.journal().flags&2u))){batteryRuntime.invalidateCache();saveBatteryJournal();applyBattery(battery::Observation{});}
+      if(batteryRuntime.clockInvalid(epoch)){batteryRuntime.invalidateTime();saveBatteryJournal();applyBattery(battery::Observation{});}
       if(batteryRuntime.poll(millis(),epoch,usb,observed)){saveBatteryJournal();applyBattery(observed);}
     }
     if(!renderFault&&!panel.fault()&&!panel.busy()&&dirty&&esp_timer_get_time()>=nextDraw){

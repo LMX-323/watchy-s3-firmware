@@ -8,11 +8,12 @@
 
 using namespace watchy;
 
-static hal::Frame render(uint64_t utc) {
+static hal::Frame render(uint64_t utc, int bars=-1) {
   auto &c=watch_round::coverage();
   c.clear();
   State s{};
   s.nowEpochSeconds=utc;
+  s.batteryBarsKnown=bars>=0;s.batteryBars=bars>=0?uint8_t(bars):0;
   mite::Peripherals peripherals{};
   mite2::Navigator nav;
   nav.home(s,peripherals);
@@ -43,6 +44,25 @@ int main(int argc, char **argv) {
     assert(out && fwrite(f.data,1,5000,out)==5000 && fwrite(c.edges,1,5000,out)==5000);
     assert(!fclose(out));
   }
+  for(bool round:{false,true}){
+    watch_round::enabled()=round;
+    const auto unknown=render(sample);
+    const auto empty=render(sample,0);
+    unsigned differences=0;
+    for(int y=0;y<200;++y)for(int x=0;x<200;++x){
+      if(unknown.ink(x,y)!=empty.ink(x,y)){++differences;if(!(x>=151&&x<188&&y>=74&&y<95)){std::fprintf(stderr,"diff round=%d x=%d y=%d\n",round,x,y);assert(false);}}
+    }
+    assert(differences>0);
+    for(unsigned bars=0;bars<=3;++bars){
+      auto b=render(sample,int(bars));
+      for(int y=0;y<200;++y)for(int x=0;x<200;++x){
+        if(x>=156&&x<184&&y>=79&&y<90)
+          assert(b.ink(x,y)==(unsigned((x-156)/10)<bars&&((x-156)%10)<8));
+        else assert(b.ink(x,y)==empty.ink(x,y));
+      }
+    }
+  }
+  watch_round::enabled()=true;
   render(0);
   for(unsigned i=0;i<25*68;++i) assert(!c.edges[i]);
   std::set<std::string> times, dates;

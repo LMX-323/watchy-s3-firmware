@@ -72,6 +72,8 @@ if args.face != 'stock':
     if args.face == 'integrated':
         from ui_alignment.stage_alignment import install as install_alignment
         install_alignment(args.work/'dep_src')
+from battery.stage_battery import install as install_battery
+install_battery(args.work/'dep_src')
 if args.ble_runtime:
     from ble.stage_ble import install as install_ble, patch_entry as patch_ble_entry
     flags += ' '+install_ble(args.base,args.work,target)

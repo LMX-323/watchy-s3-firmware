@@ -31,7 +31,7 @@ python stage_v013.py --base <watchy-firmware> --mite <MiteOS> --gfx <Adafruit-GF
 
 
 ## 真机候选：可选 Wi-Fi 与 BLE（未验收）
-默认集成构建不包含真实无线模块，电池模块未校准且后台关闭，不读取 GPIO。需要真实无线时显式开启编译选项，运行时仍冷启动关闭；无线互斥、保持原深睡门槛。电池详见 [安全诊断与校准](docs/battery-diagnostic.md)，BLE [配对流程](docs/ble-runtime.md)，Wi-Fi [本地 USB 凭据输入及守卫](docs/wifi-runtime.md)。不得将凭据交给聊天、GitHub、日志或命令参数。电池假测参数仅用于主机/编译覆盖，禁止作为真实设备参数。
+默认集成构建不包含真实无线模块，电池默认在离线健康静止帧低频估算三格电压档位，非SOC；超量程、USB连接或已知充电时显示未知。需要真实无线时显式开启编译选项，运行时仍冷启动关闭；无线互斥、保持原深睡门槛。电池详见 [安全诊断与校准](docs/battery-diagnostic.md)，BLE [配对流程](docs/ble-runtime.md)，Wi-Fi [本地 USB 凭据输入及守卫](docs/wifi-runtime.md)。不得将凭据交给聊天、GitHub、日志或命令参数。电池假测参数仅用于主机/编译覆盖，禁止作为真实设备参数。
 
 以下是组合候选 Linux/Bash 示例（Windows 同样使用生成的两份 flags，不手工省略链接项；工作目录须短 ASCII 路径且不存在）：
 

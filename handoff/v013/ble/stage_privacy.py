@@ -40,7 +40,13 @@ void Ancs::setPreview(bool enabled){
 bool Ancs::wasSeen(uint32_t uid) const {'''),
         ('    if(state_==State::NeedBody)return makeRequest(nowMs,true,req);','    if(state_==State::NeedBody){\n        if(!preview_||active_.bodySuppressed)forgetActive();\n        else return makeRequest(nowMs,true,req);\n    }'),
         ('    auto* r=response_;','    if(state_==State::WaitingBody&&active_.bodySuppressed)scrubPendingBody();\n    auto* r=response_;'),
-        ('        state_=State::NeedBody;std::memset(response_,0,sizeof response_);used_=0;return Result::Accepted;','''        remember(active_.event.uid);publish("");
+        ('        state_=State::NeedBody;std::memset(response_,0,sizeof response_);used_=0;return Result::Accepted;','''        // For a known UID from the same verified app, retain the previous
+        // visible preview until the refreshed body is complete. Publishing
+        // an empty placeholder on every Modified causes two false redraws
+        // even when the title/message is byte-identical.
+        const int existing=find(active_.event.uid);
+        remember(active_.event.uid);
+        if(!preview_||existing<0||notes_[existing].app!=active_.app)publish("");
         if(!preview_){forgetActive();return Result::Accepted;}
         state_=State::NeedBody;std::memset(response_,0,sizeof response_);used_=0;return Result::Accepted;'''),
         ('    if(!cancelled){\n        char text','    if(!cancelled&&preview_&&!active_.bodySuppressed){\n        char text')

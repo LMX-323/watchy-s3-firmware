@@ -18,7 +18,7 @@
 #endif
 namespace lab { namespace battery {
 class Runtime {
-  bool active_=false,initialized_=false,sampled_=false,rawSampled_=false;
+  bool active_=true,initialized_=false,sampled_=false,rawSampled_=false;
   uint32_t last_=0,lastRaw_=0;
   Journal retained_{};
   uint64_t delayedEpoch_=0;
@@ -45,37 +45,39 @@ class Runtime {
   }
  public:
   bool active()const{return active_;}
-  bool start(){if(!calibration().valid())return false;if(!active_){active_=true;sampled_=false;delayedEpoch_=0;retained_=record(calibration(),true,0,Observation{});}return true;}
-  void stop(){active_=false;sampled_=false;delayedEpoch_=0;retained_=Journal{};}
+  bool start(){if(!active_){active_=true;sampled_=false;delayedEpoch_=0;retained_=record(calibration(),true,0,Observation{});}return true;}
+  void stop(){active_=false;sampled_=false;delayedEpoch_=0;retained_=record(calibration(),false,0,Observation{});}
   const Journal& journal()const{return retained_;}
   Observation restore(const Journal& j,bool trustedReset,bool verifiedDeep,uint64_t epoch,bool usb){
-    stop();
+    active_=true;sampled_=false;delayedEpoch_=0;retained_=record(calibration(),true,0,Observation{});
     if(!validJournal(j,calibration(),trustedReset,epoch))return Observation{};
-    active_=true;retained_=j;delayedEpoch_=j.sampleEpoch;
+    retained_=j;active_=(j.flags&1u)!=0;delayedEpoch_=j.sampleEpoch;
+    if(!active_)return Observation{};
     if(usb){retained_=record(calibration(),true,j.sampleEpoch,Observation{});}
     return cached(j,calibration(),verifiedDeep,epoch,usb);
   }
   void invalidateCache(){if(active_)retained_=record(calibration(),true,retained_.sampleEpoch,Observation{});}
+  void invalidateTime(){if(active_){delayedEpoch_=0;retained_=record(calibration(),true,0,Observation{});}}
   bool clockInvalid(uint64_t epoch)const{return active_&&delayedEpoch_&&(!validEpoch(epoch)||epoch<delayedEpoch_);}
   bool raw(uint32_t now,bool usb){
     if(rawSampled_&&uint32_t(now-lastRaw_)<1000)return false;
     rawSampled_=true;lastRaw_=now;
     int level;const auto q=acquire(level);
     const auto o=interpret(q,calibration(),level,usb);
-    Serial.printf("BAT RAW adc_mv_min=%d median=%d max=%d quality=%d charge_level=%d usb=%d calibrated=%d pct_known=%d cell_mv=%d proxy_pct=%u\n",
-      q.low,q.median,q.high,q.good,level,usb,calibration().valid(),o.known,o.cellMv,unsigned(o.pct));
+    Serial.printf("BAT RAW adc_mv_min=%d median=%d max=%d quality=%d charge_level=%d usb=%d calibrated=%d bars_known=%d estimated_cell_mv=%d bars=%u\n",
+      q.low,q.median,q.high,q.good,level,usb,calibration().valid(),o.known,o.cellMv,unsigned(o.bars));
     return true;
   }
   bool poll(uint32_t now,uint64_t epoch,bool usb,Observation& out){
-    if(!active_||!due(now,last_,sampled_))return false;
+    if(!active_||usb||!due(now,last_,sampled_))return false;
     if(delayedEpoch_&&(!validEpoch(epoch)||epoch<delayedEpoch_||epoch-delayedEpoch_<60))return false;
     delayedEpoch_=0;
     sampled_=true;last_=now;
     int level;const auto q=acquire(level);
-    out=interpret(q,calibration(),level,usb);
+    out=interpret(q,calibration(),level,usb,(retained_.flags&2u)?int(retained_.bars):-1);
     retained_=record(calibration(),true,epoch,out);
-    Serial.printf("BAT OBS quality=%d charge_known=%d charging=%d usb=%d pct_known=%d proxy_pct=%u\n",
-      q.good,out.chargeKnown,out.charging,usb,out.known,unsigned(out.pct));
+    Serial.printf("BAT OBS quality=%d charge_known=%d charging=%d usb=%d bars_known=%d bars=%u calibrated=%d\n",
+      q.good,out.chargeKnown,out.charging,usb,out.known,unsigned(out.bars),out.calibrated);
     return true;
   }
 };

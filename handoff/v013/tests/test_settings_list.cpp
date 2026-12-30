@@ -63,7 +63,7 @@ int main(int argc,char**argv){
  d.caps.bluetooth=d.caps.wifi=d.caps.battery=true;
  l.reset();for(int i=0;i<4;++i)l.press(8,d);draw(l,d,dir,"07-more");
  assert(l.first(settingsRows(P::Root,d))==1);assert(l.press(1,d)==I::None&&l.page()==P::Battery);
- d.batteryKnown=true;d.batteryPct=84;draw(l,d,dir,"08-battery");
+ d.batteryKnown=true;d.batteryBars=2;draw(l,d,dir,"08-battery");
  assert(l.press(2,d)==I::None&&l.focus(settingsRows(P::Root,d))==4);
  go(l,d,2);assert(l.page()==P::Bluetooth&&l.press(1,d)==I::BleToggle);
  d.bleEnabled=true;draw(l,d,dir,"09-bluetooth");l.press(8,d);assert(l.press(1,d)==I::BlePreview);
