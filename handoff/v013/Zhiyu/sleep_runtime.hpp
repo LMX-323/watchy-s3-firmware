@@ -25,6 +25,18 @@ inline bool validEpoch(uint64_t epoch) { return epoch >= kMinEpoch && epoch < kM
 inline bool validUs(uint64_t us) { return validEpoch(us / kSecond); }
 inline bool oneBit(uint8_t mask) { return mask != 0 && (mask & (mask - 1u)) == 0; }
 inline uint32_t elapsed(uint32_t now, uint32_t since) { return now - since; } // millis wrap-safe
+// Only USB-host detect / RX evidence, never a physical-cable or charging detector.
+// The same recent-evidence window serves sleep and battery; cold/warm battery
+// sampling also waits through the *existing* startup maintenance interval.
+class UsbGuard {
+  bool seen_=false,bootReady_=false;
+  uint32_t last_=0,boot_=0;
+ public:
+  void begin(uint32_t now,bool verifiedDeep){seen_=false;bootReady_=verifiedDeep;last_=boot_=now;}
+  void observe(uint32_t now,bool present){if(present){seen_=true;last_=now;}}
+  bool clear(uint32_t now,bool present)const{return !present&&(!seen_||elapsed(now,last_)>=kUsbGuard);}
+  bool batteryClear(uint32_t now,bool present){observe(now,present);if(!bootReady_&&elapsed(now,boot_)>=kKeyWindow)bootReady_=true;return clear(now,present)&&bootReady_;}
+};
 inline uint8_t wakeKeys(uint64_t rtcMask) {
   // GPIO45 is awake-only; a source outside the configured mask is not a valid wake event.
   if (rtcMask & ~kRtcMask) return 0;
@@ -218,13 +230,14 @@ class SleepRuntime {
   esp_sleep_wakeup_cause_t wakeCause_=ESP_SLEEP_WAKEUP_UNDEFINED;
   uint64_t wakeMask_=0, syncEpoch_=0, lastUs_=0, bootUs_=0;
   int64_t syncCorrection_=0;
-  bool correctionKnown_=false, enabled_=false, trusted_=false, usbSeen_=false;
+  bool correctionKnown_=false, enabled_=false, trusted_=false;
+  sleepdetail::UsbGuard usbGuard_;
   bool chord_=false, chordDone_=false, wokeValid_=false;
   bool prefKnown_=false, prefOn_=false, safetyLock_=false;
   uint64_t checkpointUs_=0;
   const char* source_="none";
   const char* blocked_="boot";
-  uint32_t lastActivity_=0, grace_=sleepdetail::kKeyWindow, usbLast_=0, chordSince_=0;
+  uint32_t lastActivity_=0, grace_=sleepdetail::kKeyWindow, chordSince_=0;
   uint32_t seq_=0, maintenanceSince_=0, maintenanceMs_=0;
   uint8_t rawLast_=0;
   const char* fault_="none";
@@ -243,14 +256,14 @@ class SleepRuntime {
   }
   bool usbHost() const { return usb_serial_jtag_is_connected(); }
   void observeUsb(uint32_t now) {
-    if (usbHost() || Serial.available()>0) { usbSeen_=true; usbLast_=now; }
+    usbGuard_.observe(now,usbHost() || Serial.available()>0);
   }
   bool graceDone(uint32_t now) {
     if (maintenanceMs_ && sleepdetail::elapsed(now,maintenanceSince_)>=maintenanceMs_) maintenanceMs_=0;
     return !maintenanceMs_ && sleepdetail::elapsed(now,lastActivity_)>=grace_;
   }
   bool usbClear(uint32_t now) const {
-    return !usbHost() && (!usbSeen_ || sleepdetail::elapsed(now,usbLast_)>=sleepdetail::kUsbGuard);
+    return usbGuard_.clear(now,usbHost());
   }
   static void restoreDigitalKeys() {
     for (unsigned i=0;i<3;++i) {
@@ -364,7 +377,7 @@ public:
     keys_.begin(rawLast_,wokeValid_ && wake_==Wake::Keys ? sleepdetail::wakeKeys(wakeMask_) : 0,now);
     lastActivity_=now;
     grace_=wokeValid_ && wake_==Wake::Timer ? sleepdetail::kTimerWindow : sleepdetail::kKeyWindow;
-    observeUsb(now);
+    usbGuard_.begin(now,wokeValid_);observeUsb(now);
   }
   bool enabled() const { return enabled_; }
   bool preferenceKnown() const { return prefKnown_; }
@@ -372,6 +385,7 @@ public:
   const char* timeSource() const { return source_; }
   bool hostPreferenceEligible() const { return resetKind()==sleepdetail::ResetKind::Cold && !prefKnown_; }
   bool usbConnected() const { return usbHost(); }
+  bool batteryUsbClear(){const uint32_t now=millis();return usbGuard_.batteryClear(now,usbHost()||Serial.available()>0);}
   const char* blocked() const {
     if (safetyLock_) return fault_;
     if (!prefKnown_) return "pref-unknown";

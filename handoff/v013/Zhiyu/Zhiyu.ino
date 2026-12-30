@@ -176,14 +176,14 @@ void restoreBattery(){
   const auto reset=esp_reset_reason();
   const bool deep=reset==ESP_RST_DEEPSLEEP&&sleep.restored();
   const bool warm=(reset==ESP_RST_SW||reset==ESP_RST_INT_WDT||reset==ESP_RST_TASK_WDT||reset==ESP_RST_WDT)&&sleep.timeValid();
-  const auto o=batteryRuntime.restore(rtcBattery,deep||warm,deep,sleep.epoch(),sleep.usbConnected());
+  const auto o=batteryRuntime.restore(rtcBattery,deep||warm,deep,sleep.epoch(),!sleep.batteryUsbClear());
   saveBatteryJournal();applyBattery(o);
 }
 void commandLine(const char* b){
   sleep.activity();
   if(!strcmp(b,"D67"))arm();
   else if(!strcmp(b,"BAT RAW")){
-    if(!batteryIdle()||!batteryRuntime.raw(millis(),sleep.usbConnected()))Serial.println("BAT RAW rejected: wait for healthy idle frame and rate limit");
+    if(!batteryIdle()||!batteryRuntime.raw(millis(),!sleep.batteryUsbClear()))Serial.println("BAT RAW rejected: wait for healthy idle frame and rate limit");
   }
   else if(!strcmp(b,"BAT ON")){
     if(!batteryIdle()||!batteryRuntime.start())Serial.println("BAT ON rejected: healthy idle frame required");
@@ -282,6 +282,7 @@ void input(){
 // v0.13 removes the cross-deep frame cache. Every MCU wake starts with full
 // refresh; no RTC frame adoption until true visible C1 acceptance.
 void tick(){
+  (void)sleep.batteryUsbClear(); // observe RX before input drains available bytes
   input();
   const uint64_t epoch=sleep.epoch();
   if((epoch/60!=state.nowEpochSeconds/60 || (!epoch)!=(!state.nowEpochSeconds)) && nav.state().page==mite::Page::Home)dirty=true;
@@ -311,14 +312,16 @@ void tick(){
       panel.partialEnabled(partialRequested&&!grayEnabled);pendingPartial=false;
       Serial.printf("D67 experimental partial=%d C2=disabled\n",partialRequested);
     }
-    // Sample only in acknowledged idle state, never during a screen operation.
-    if(batteryIdle()){
+    // Observe even during panel refresh: the next frame must erase any old bar
+    // as soon as a USB host or recent RX/host observation closes the guard.
+    const bool usbClear=sleep.batteryUsbClear();
+    if(!usbClear&&(state.batteryBarsKnown||state.chargingKnown||(batteryRuntime.journal().flags&2u))){batteryRuntime.invalidateCache();saveBatteryJournal();applyBattery(battery::Observation{});}
+    if(batteryRuntime.clockInvalid(epoch)){batteryRuntime.invalidateTime();saveBatteryJournal();applyBattery(battery::Observation{});}
+    // Sample only in acknowledged idle state. Recheck live USB status before,
+    // throughout and after acquisition, not just this loop's first observation.
+    if(usbClear&&batteryIdle()){
       battery::Observation observed;
-      const bool usb=sleep.usbConnected();
-      // Fail closed if USB appears between 60-second samples.
-      if(usb&&(state.batteryBarsKnown||(batteryRuntime.journal().flags&2u))){batteryRuntime.invalidateCache();saveBatteryJournal();applyBattery(battery::Observation{});}
-      if(batteryRuntime.clockInvalid(epoch)){batteryRuntime.invalidateTime();saveBatteryJournal();applyBattery(battery::Observation{});}
-      if(batteryRuntime.poll(millis(),epoch,usb,observed)){saveBatteryJournal();applyBattery(observed);}
+      if(batteryRuntime.poll(millis(),epoch,[]{return sleep.batteryUsbClear();},observed)){saveBatteryJournal();applyBattery(observed);}
     }
     if(!renderFault&&!panel.fault()&&!panel.busy()&&dirty&&esp_timer_get_time()>=nextDraw){
       // Never publish a frame until the real refresh transaction completes successfully.

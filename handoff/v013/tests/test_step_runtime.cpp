@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cmath>
 #include "step_runtime.hpp"
+#include "step_schedule.hpp"
 uint32_t mockMs=0;MockWire Wire;
 struct FakeBus {
  uint8_t reg[256]{};unsigned writes=0,reads=0;bool ack=true,both=false,failWrite=false,failReads=false;
@@ -42,5 +43,24 @@ int main(){
  FakeBus f;lab::StepPowerJournal pf{};BasicStepRuntime<FakeBus> unsafe(f,&pf);assert(unsafe.start(day));f.failWrite=true;assert(!unsafe.stop()&&unsafe.unsafe()&&!unsafe.preSleep()&&pf.magic);f.failWrite=false;assert(unsafe.stop()&&!unsafe.unsafe()&&!pf.magic);
  // No data / prolonged unavailable sensor rejects and restores exactly.
  FakeBus n;BasicStepRuntime<FakeBus> absent(n);assert(absent.start(day));n.reg[3]=0;tick(n,absent,30);assert(!absent.running()&&!absent.known()&&!absent.awakeRequired());
+ // Background authorization requires a verified manual session. Schedule
+ // persists only under trusted RTC; attempts cannot repeat inside a minute.
+ lab::StepSchedule schedule;assert(!schedule.enabled());
+ assert(!schedule.choose(lab::StepMode::Every5,false,day));assert(reboot.manualVerified());
+ assert(schedule.choose(lab::StepMode::Every5,reboot.manualVerified(),day));
+ assert(schedule.due(day));schedule.attempted(day);assert(!schedule.due(day+60)&&schedule.due(day+300));
+ auto sj=schedule.journal();lab::StepSchedule retained;retained.restore(sj,true,day+120);assert(retained.enabled()&&!retained.due(day+120));
+ lab::StepSchedule untrusted;untrusted.restore(sj,false,day+120);assert(!untrusted.enabled());sj.checked^=1;retained.restore(sj,true,day);assert(!retained.enabled());
+ // True 8-second raw burst, then stop, restore and no reads until next window.
+ FakeBus ecoBus;lab::StepPowerJournal pe{};BasicStepRuntime<FakeBus> eco(ecoBus,&pe);
+ assert(eco.start(day,8000,true)&&eco.backgroundRunning());tick(ecoBus,eco,199,true);assert(eco.running()&&eco.known());tick(ecoBus,eco,2,true);assert(!eco.running()&&!eco.awakeRequired()&&!pe.magic);
+ const unsigned idleReads=ecoBus.reads;tick(ecoBus,eco,200);assert(ecoBus.reads==idleReads);
+ // Explicit continuous mode remains awake/sampling beyond the manual 60s
+ // boundary, but user stop releases the hardware and permits deep sleep.
+ assert(eco.start(day,0,true));tick(ecoBus,eco,1600,true);assert(eco.running()&&eco.backgroundRunning()&&eco.awakeRequired()&&eco.count()>100);
+ assert(eco.stop()&&!eco.awakeRequired()&&!pe.magic&&eco.preSleep());
+ assert(!eco.manualVerified()); // automatic bursts never authorize themselves
+ assert(schedule.choose(lab::StepMode::Every5Unknown,true,day)&&schedule.permitsUnknown()&&schedule.minutes()==5);assert(schedule.choose(lab::StepMode::Every15Unknown,true,day)&&schedule.permitsUnknown()&&schedule.minutes()==15);assert(schedule.choose(lab::StepMode::Continuous,true,day)&&!schedule.permitsUnknown());assert(schedule.due(day));schedule.attempted(day);assert(schedule.due(day));schedule.off();assert(!schedule.due(day));
+ puts("PASS explicit RTC background modes, interval/continuous, bounded burst, untrusted reset, no background self-authorization");
  printf("PASS BMA422 ID-only gate, data ready, zero/unknown, cadence, shared motion, journal, cross-day, bounded stop, warm recovery and fault latch\n");
 }

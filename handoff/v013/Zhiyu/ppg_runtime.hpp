@@ -81,6 +81,7 @@ public:
   uint16_t ratioMilli()const{return ratio_;}
   bool awakeRequired()const{return active_||unsafe_;}
   bool active()const{return active_;}
+  void discardResult(){if(!awakeRequired()){clearResult();v_.phase=watchy::mite::HealthPhase::Off;v_.signal=watchy::mite::Signal::Unknown;}}
   // No boot scan; recover only if our previous MCU instance exposed this sensor.
   void recover(uint32_t now){
     if(retained_.armed!=ppg::Armed||retained_.complement!=~ppg::Armed)return;

@@ -14,8 +14,8 @@ inline uint32_t stepChecksum(const StepJournal& r){uint32_t h=2166136261u;for(ui
 // guessed pin writes. One synchronous owner, bus already shared with MAX30102.
 template<class Bus> class BasicStepRuntime {
  Bus& bus_; StepPowerJournal* power_; StepEstimator gate_; uint8_t addr_=0,oldPwr_=0,oldConf_=0,oldRange_=0,oldAps_=0;
- bool prepared_=false,unsafe_=false,running_=false,motion_=false,valid_=false,sampleValid_=false,failed_=false;
- uint32_t started_=0,lastTry_=0,lastGood_=0,stamp_=0,day_=0,count_=0,validSamples_=0;
+ bool prepared_=false,unsafe_=false,running_=false,motion_=false,valid_=false,sampleValid_=false,failed_=false,background_=false,manualVerified_=false;
+ uint32_t started_=0,lastTry_=0,lastGood_=0,stamp_=0,day_=0,count_=0,validSamples_=0,durationMs_=60000;
  int16_t x_=0,y_=0,z_=0;
  bool read(uint8_t r,uint8_t& v){return bus_.read(addr_,r,&v,1);}
  bool put(uint8_t r,uint8_t v){if(!bus_.write(addr_,r,v))return false;delay(2);uint8_t c=0;return read(r,c)&&c==v;}
@@ -73,7 +73,7 @@ template<class Bus> class BasicStepRuntime {
   addr_=found;return addr_!=0;
  }
  uint8_t addr()const{return addr_;}
- bool running()const{return running_;} bool unsafe() const{return unsafe_;}
+ bool running()const{return running_;} bool backgroundRunning()const{return running_&&background_;} bool manualVerified()const{return manualVerified_;} bool failed()const{return failed_;} bool unsafe() const{return unsafe_;}
  bool motionStart(){if(motion_)return !unsafe_;if(!prepare())return false;motion_=true;return true;}
  bool motionStop(){motion_=false;return running_?!unsafe_:restoreRegisters();}
  bool motionRead(int16_t& x,int16_t& y,int16_t& z,uint32_t& atMs){
@@ -83,17 +83,17 @@ template<class Bus> class BasicStepRuntime {
   x=x_;y=y_;z=z_;atMs=stamp_;return true;
  }
  bool motionRead(int16_t& x,int16_t& y,int16_t& z){uint32_t at=0;return motionRead(x,y,z,at);}
- bool start(uint64_t epoch){
+ bool start(uint64_t epoch,uint32_t duration=60000,bool background=false){
   ensureDay(epoch);if(running_||unsafe_||!day_)return false;
   if(!prepare()){failed_=true;return false;}
-  failed_=false;running_=true;gate_.reset();validSamples_=0;started_=lastGood_=millis();return true;
+  failed_=false;running_=true;background_=background;durationMs_=duration;gate_.reset();validSamples_=0;started_=lastGood_=millis();return true;
  }
- bool stop(){running_=false;gate_.reset();return motion_?!unsafe_:restoreRegisters();}
+ bool stop(){const bool prove=running_&&!background_&&validSamples_>=80&&!failed_;running_=background_=false;gate_.reset();const bool ok=motion_?!unsafe_:restoreRegisters();if(ok&&prove&&!motion_)manualVerified_=true;return ok;}
  bool preSleep(){if(motion_||running_)return false;return restoreRegisters();}
  void tick(uint64_t epoch,uint32_t now){
   const uint32_t previous=day_;ensureDay(epoch);
   if(!running_)return;
-  if(!day_||day_!=previous||uint32_t(now-started_)>=60000){stop();return;}
+  if(!day_||day_!=previous||(durationMs_&&uint32_t(now-started_)>=durationMs_)){stop();return;}
   const uint32_t prior=lastGood_;
   if(acquire(now)){
    if(uint32_t(now-prior)>160)validSamples_=0;

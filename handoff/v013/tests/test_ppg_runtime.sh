@@ -23,3 +23,5 @@ install(base,work,target)
 PY
 c++ -std=c++17 -Wall -Wextra -Werror -I"$TMP/sketch/src" -I"$TMP/work/dep_src" -I"$HERE/../Zhiyu" "$TMP/sketch/src/health.cpp" "$HERE/test_ppg_runtime.cpp" -o "$TMP/test"
 "$TMP/test"
+c++ -std=c++17 -Wall -Wextra -Werror -I"$HERE/../Zhiyu" "$HERE/test_ppg_background.cpp" -o "$TMP/test-bg"
+"$TMP/test-bg"
