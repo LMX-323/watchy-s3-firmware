@@ -1,0 +1,20 @@
+Base c5f20267aa13ba342486d1796a0d904cb510f9fc tree 54f51451055439bed4b53eda9d71eaf3c208f1aa
+Source-only archive SHA256 955da3ceb09c832fa2f4f17b3fd218d2a5cf5bed4630b41faac6166138ab6be6
+Dedicated diagnostic default: stage_v013.py --battery-log (integrated, no additional optional runtime flags). Exact dependencies base v0.11 08241ef4..., Mite c133347..., GFX d472098..., Arduino CLI 1.3.1/ESP32 core 3.3.5.
+FQBN esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,FlashMode=dio
+Actual target compile with generated include_flags.txt and link_flags.txt (default nvs_flash_init wrap) exit 0.
+Flash 825619 / 3145728, RAM 54704 / 327680.
+Target app SHA256 1032977bb9acfedd6cf22df5a564e58f41b0f1a0ed6bd5c20de2cf3a260f6c71
+Target ELF SHA256 41af7573a994302e7b4ebb375ae46e0e9bd9e80eecc4780e9914c7eea0ccc05c
+nm: lab::batLogTick, lab::batteryLog, lab::batLogExport, lab::restoreBatLog, lab::batteryLogLoadOK, lab::rtcBatLog (0x624=1572 B).
+objdump: .rtc_noinit 0x6f8=1784 B; rtcBatLog linked at 0x5000023c, no overlap/link overflow.
+No device/flash/GitHub write, no real battery data. Full five-runtime target result follows.
+
+Dedicated default app-only actual bin 825920 B: esptool 5.1.0 image-info verified ESP32-S3 chip ID9, DIO, 16MB, 80MHz, 8 segments, 0x55 checksum valid, validation hash valid, embedded ELF hash matches. No device attached. Only authorized local Codex after verification of app0 0x10000 cap 0x300000, previous known-good recovery app and existing NVS/partition backup, app-only write and readback; never flash entire image/partitions/NVS. No self-flash instruction in this artifact.
+
+Dedicated all-five: stage_v013.py --battery-log --ble-runtime --wifi-runtime --steps-runtime --health-runtime --weather-runtime (integrated display+notification) and same exact CLI/core/FQBN, generated include_flags.txt used compiler.cpp.extra_flags and compiler.c.extra_flags, link_flags.txt matching wifi_link_flags.txt includes all eight NVS wrappers.
+Actual complete target compile exit 0, Flash 1796095 / 3145728, RAM 99572 / 327680, bin 1796400 B.
+App SHA256 f0d2636509abb277b92a31c5b579bc7183de1c84dc28485733c4793a045ba029
+ELF SHA256 9ef3d5602cfb7d7c60eaf7ce3b0afe5b86ee6c151d8ded63acf345e725d3d568
+nm confirms lab::batLogTick, batteryLog, batLogExport, restoreBatLog, batteryLogLoadOK, rtcBatLog (0x624=1572B), stepRuntime, healthRuntime, weatherRuntime, bleOwner and wifiOwner. Linked .rtc_noinit 0x768=1896B, no link overflow. No full-five binary delivered; combination evidence only.
+No actual battery current/temperature/physical voltage/sleep validation. Actual human-supervised short session remains mandatory before any attempted longer discharge.

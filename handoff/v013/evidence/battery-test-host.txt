@@ -1,0 +1,11 @@
+Base c5f20267aa13ba342486d1796a0d904cb510f9fc, tree 54f51451055439bed4b53eda9d71eaf3c208f1aa.
+PASS battery rough & calibrated bands, hysteresis, saturation 3134, USB/charge, RTC cache and OFF retention.
+PASS independent three-point voltage review, no saturation extrapolation, unknown charge, partial span, malformed input, no calibration state change.
+PASS BAT CAL INFO/CHECK command targets have no hardware or journal side effects; battery runtime default ON, no USB sampling, interval, RTC OFF, saturation, raw diagnostic rate.
+PASS cold startup, verified deep, USB/RX history, 20s stable disconnect, millis rollover, all 9 mid-batch reconnects, final recheck, BAT RAW/OFF.
+PASS bounded RTC log 1572 bytes, CRC/sequence/time, USB/charge/load/restart/limit/capacity, rail without false voltage, BAT OFF and ADC mid-batch abort; exclusive opt-in awake max 15min wall/monotonic rollover and reset.
+PASS offline mixed valid/rail plateau, third-point fit rejection, measured current partial integration, serial extraction and concatenation rejection.
+PASS actual dedicated default and five-runtime stages; normal default no logger runtime, physical cancel, RTC checkpoint, local USB, single sleep owner, all optional guards.
+PASS BMA hardware probe USB/owner/schedule guards, raw count never credited, no automatic invocation.
+PASS staged single motion bus, stable USB PPG gate, scheduler order/lease, weather deferral, stop and restart/deep guards, existing wake owner and linker flags.
+No device access, no burn, no GitHub writes. Target full link in progress; final separate evidence will state actual compile result.

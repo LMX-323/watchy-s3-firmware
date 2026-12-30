@@ -1,6 +1,7 @@
 #pragma once
 #include "battery_observation.hpp"
 #include "battery_review.hpp"
+#include "battery_log.hpp"
 #include <Arduino.h>
 #ifndef WATCHY_BAT_ADC_LOW_MV
 #define WATCHY_BAT_ADC_LOW_MV 0
@@ -81,6 +82,27 @@ class Runtime {
     const auto o=interpret(q,calibration(),level,usb);
     Serial.printf("BAT RAW adc_mv_min=%d median=%d max=%d quality=%d charge_level=%d usb=%d calibrated=%d bars_known=%d estimated_cell_mv=%d bars=%u reason=%s raw12_min=%d raw12_median=%d raw12_max=%d raw12_valid=%d raw12_rail_suspect=%d\n",
       q.low,q.median,q.high,q.good,level,usb,calibration().valid(),o.known,o.cellMv,unsigned(o.bars),qualityReason(q),rawCode.low,rawCode.median,rawCode.high,rawCode.high<=4095,rawCode.high<=4095&&(rawCode.high>=4090||rawCode.low<=5));
+    return true;
+  }
+  // Independent, explicitly authorized logger. Absolute mV and raw codes
+  // are separate batches, not paired instantaneous readings. No cache/UI change.
+  template<class Clear> bool logRead(Clear clear,batlog::Sample& out){
+    if(!active_||!clear())return false;
+    int level=-1;Quality q;
+    if(!acquire(level,q,clear)||!clear())return false;
+    uint16_t codes[Samples];const int first=level;
+    for(unsigned i=0;i<Samples;++i){
+      if(!clear())return false;
+      codes[i]=boundedSample(analogRead(9));
+      if(!clear())return false;
+      if(digitalRead(46)!=first)level=-1;
+    }
+    if(!clear())return false;
+    const auto raw=summarize(codes);const auto c=calibration();const auto o=interpret(q,c,level,false);
+    const bool rawValid=raw.high<=4095;const bool rail=rawValid&&(raw.high>=4090||raw.low<=5);
+    out={uint16_t(q.low),uint16_t(q.median),uint16_t(q.high),uint16_t(raw.low),uint16_t(raw.median),uint16_t(raw.high),int8_t(level==0||level==1?level:-1),uint8_t((q.good?batlog::MvValid:0)|(rawValid?batlog::RawValid:0)|(rail?batlog::RailSuspect:0)|(o.chargeKnown?batlog::ChargeKnown:0)|(o.charging?batlog::Charging:0)|(o.known&&o.calibrated&&rawValid&&!rail?batlog::Calibrated:0)),uint16_t(o.known&&o.calibrated&&rawValid&&!rail?o.cellMv:0)};
+    // A known polarity with unstable status cannot prove noncharging.
+    if((c.chargeActive==0||c.chargeActive==1)&&!o.chargeKnown)return false;
     return true;
   }
   // The caller supplies a live guard, not a one-time bool snapshot. Fail
