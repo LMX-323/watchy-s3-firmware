@@ -98,7 +98,7 @@ static int qualify_peak(aos_step_detect_t *d)
     if (d->walking) {
         if (score >= AOS_STEP_KEEP) d->misses = 0;
         else if (++d->misses > 1) {
-            reset_run(d);
+            ++d->stats.lostRuns;reset_run(d);
             return 0;
         }
         return 1;
@@ -127,16 +127,16 @@ static int qualify_peak(aos_step_detect_t *d)
         (d->pending >= AOS_STEP_LONG_NEED && moderate >= 3)) {
         int added = d->pending;
         d->pending = 0;
-        d->walking = true;
+        ++d->stats.qualifiedRuns;d->walking = true;
         d->misses = 0;
         return added;
     }
-    return 0;
+    ++d->stats.deferredPeaks;return 0;
 }
 
 int aos_step_detect_feed(aos_step_detect_t *d, uint32_t t_ms, float mag_g)
 {
-    if (d->started && t_ms - d->prev_t > 160) aos_step_detect_init(d);
+    if (d->started && t_ms - d->prev_t > 160) { const aos_step_stats_t stats=d->stats; aos_step_detect_init(d);d->stats=stats; }
     if (!d->started) {
         d->started = true;
         d->prev_t  = t_ms;
@@ -151,7 +151,11 @@ int aos_step_detect_feed(aos_step_detect_t *d, uint32_t t_ms, float mag_g)
 
     d->g  += (mag_g - d->g) * lerp_step((float)dt, AOS_STEP_TAU_G_MS);
     float dyn = mag_g - d->g;
-    d->lp += (dyn - d->lp) * lerp_step((float)dt, AOS_STEP_TAU_LP_MS);
+    // Do not relax the initial office rejection or peak threshold. Once
+    // recurring gait is established, preserve slightly faster genuine wrist
+    // dynamics with 140ms smoothing instead of 160ms. No synthetic peaks,
+    // stride-to-step multiplier, or guesses across data gaps.
+    d->lp += (dyn - d->lp) * lerp_step((float)dt, d->walking?AOS_STEP_TAU_WALK_MS:AOS_STEP_TAU_LP_MS);
     history_feed(d, t_ms, dt);
 
     int added = 0;
@@ -166,16 +170,17 @@ int aos_step_detect_feed(aos_step_detect_t *d, uint32_t t_ms, float mag_g)
             uint32_t gap = t_ms - d->last_peak;
             if (gap >= AOS_STEP_MIN_MS) {
                 if (gap > AOS_STEP_MAX_MS) {
+                    if(d->walking)++d->stats.lostRuns;
                     d->run = 0;
                     reset_run(d);
                 }
                 if (d->run < 1000) d->run++;
                 d->last_peak = t_ms;
                 d->peak_avg = d->peak_avg == 0.0f ? h : d->peak_avg + 0.2f * (h - d->peak_avg);
-                added = qualify_peak(d);
-            }
-        }
+                ++d->stats.candidates;added = qualify_peak(d);
+            } else ++d->stats.cadenceRejects;
+        } else ++d->stats.amplitudeRejects;
     }
-    d->prev_lp = d->lp;
+    d->prev_lp = d->lp;d->stats.credited+=(uint32_t)added;
     return added;
 }

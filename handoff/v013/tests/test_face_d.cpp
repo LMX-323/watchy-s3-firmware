@@ -50,14 +50,19 @@ int main(int argc, char **argv) {
     const auto empty=render(sample,0);
     unsigned differences=0;
     for(int y=0;y<200;++y)for(int x=0;x<200;++x){
-      if(unknown.ink(x,y)!=empty.ink(x,y)){++differences;if(!(x>=151&&x<188&&y>=74&&y<95)){std::fprintf(stderr,"diff round=%d x=%d y=%d\n",round,x,y);assert(false);}}
+      if(unknown.ink(x,y)!=empty.ink(x,y)){++differences;if(!(x>=151&&x<191&&y>=74&&y<95)){std::fprintf(stderr,"diff round=%d x=%d y=%d\n",round,x,y);assert(false);}}
     }
     assert(differences>0);
     for(unsigned bars=0;bars<=3;++bars){
       auto b=render(sample,int(bars));
       for(int y=0;y<200;++y)for(int x=0;x<200;++x){
+#ifdef WATCHY_NOTICE_LIST
+        if(x>=158&&x<180&&y>=80&&y<90)
+          assert(b.ink(x,y)==(unsigned((x-158)/8)<bars&&((x-158)%8)<6));
+#else
         if(x>=156&&x<184&&y>=79&&y<90)
           assert(b.ink(x,y)==(unsigned((x-156)/10)<bars&&((x-156)%10)<8));
+#endif
         else assert(b.ink(x,y)==empty.ink(x,y));
       }
     }

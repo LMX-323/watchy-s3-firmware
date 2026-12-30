@@ -6,13 +6,14 @@
 #include "step_schedule.hpp"
 uint32_t mockMs=0;MockWire Wire;
 struct FakeBus {
- uint8_t reg[256]{};unsigned writes=0,reads=0;bool ack=true,both=false,failWrite=false,failReads=false;
+ uint8_t reg[256]{};unsigned writes=0,reads=0;bool ack=true,both=false,failWrite=false,failReads=false,clocked=false;uint32_t sensorStart=0,consumed=0;
  int16_t x=0,y=0,z=1000;
  FakeBus(){reg[0]=0x12;reg[3]=0x80;reg[0x7c]=3;reg[0x7d]=0;reg[0x40]=0xa8;reg[0x41]=2;}
  bool begin(){return true;}
  bool read(uint8_t a,uint8_t r,uint8_t* b,size_t n){
   ++reads;if(!ack||failReads||(a!=0x18&&!(both&&a==0x19)))return false;
-  if(r==0x12&&n==6){int16_t v[3]={x,y,z};for(unsigned i=0;i<3;++i){const int16_t raw=int16_t(int32_t(v[i])*8192/1000);b[2*i]=uint8_t(raw);b[2*i+1]=uint8_t(uint16_t(raw)>>8);}return true;}
+  if(clocked&&r==0x03&&n==1){*b=(uint32_t(mockMs-sensorStart)/40>consumed)?0x80:0;return true;}
+  if(r==0x12&&n==6){if(clocked){const auto slot=uint32_t(mockMs-sensorStart)/40;assert(slot>consumed);consumed=slot;}int16_t v[3]={x,y,z};for(unsigned i=0;i<3;++i){const int16_t raw=int16_t(int32_t(v[i])*8192/1000);b[2*i]=uint8_t(raw);b[2*i+1]=uint8_t(uint16_t(raw)>>8);}return true;}
   memcpy(b,reg+r,n);return true;
  }
  bool write(uint8_t a,uint8_t r,uint8_t v){++writes;assert(a==0x18);assert(r==0x7c||r==0x7d||r==0x40||r==0x41);if(failWrite)return false;reg[r]=v;return true;}
@@ -61,6 +62,19 @@ int main(){
  assert(eco.stop()&&!eco.awakeRequired()&&!pe.magic&&eco.preSleep());
  assert(!eco.manualVerified()); // automatic bursts never authorize themselves
  assert(schedule.choose(lab::StepMode::Every5Unknown,true,day)&&schedule.permitsUnknown()&&schedule.minutes()==5);assert(schedule.choose(lab::StepMode::Every15Unknown,true,day)&&schedule.permitsUnknown()&&schedule.minutes()==15);assert(schedule.choose(lab::StepMode::Continuous,true,day)&&!schedule.permitsUnknown());assert(schedule.due(day));schedule.attempted(day);assert(schedule.due(day));schedule.off();assert(!schedule.due(day));
+ // Realistic 25Hz DRDY model and 5ms awake loop: early status reads do
+ // not defer the next attempt by 35ms. Check every start phase, stop log,
+ // deliberate long gap and no duplicate sample.
+ for(unsigned phase=0;phase<40;phase+=5){
+   FakeBus paced;paced.clocked=true;paced.sensorStart=mockMs-phase;BasicStepRuntime<FakeBus> timing(paced);
+   assert(timing.start(day));const uint32_t begin=mockMs;
+   for(unsigned i=0;i<1200;++i){mockMs+=5;timing.tick(day,mockMs);}
+   auto q=timing.diagnostics();assert(q.good>=148&&q.good<=151&&q.notReady>0&&q.maxGap<=50&&q.gaps160==0&&q.firstDelay<=50&&timing.known()&&timing.count()==0);
+   assert(q.duration==mockMs-begin&&q.busErrors==0&&q.invalid==0);
+   mockMs+=230;timing.tick(day,mockMs);q=timing.diagnostics();assert(q.gaps160==1&&q.maxGap>=230);
+   assert(timing.stop());auto stopped=timing.diagnostics();assert(stopped.good==q.good&&stopped.gaps160==1&&stopped.sessionCredits==0);
+ }
+ puts("PASS clocked 25Hz DRDY all 8 phases: 148-151/150 observations in six seconds; long-gap counted, no duplicate or phantom step");
  puts("PASS explicit RTC background modes, interval/continuous, bounded burst, untrusted reset, no background self-authorization");
  printf("PASS BMA422 ID-only gate, data ready, zero/unknown, cadence, shared motion, journal, cross-day, bounded stop, warm recovery and fault latch\n");
 }

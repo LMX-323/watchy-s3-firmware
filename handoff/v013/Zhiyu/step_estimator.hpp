@@ -5,13 +5,15 @@ extern "C" {
 #include "aos_step_detect.h"
 }
 namespace lab {
-// Actual Watch206 periodicity gate, same algorithm from the pinned public
-// branch, adapted only at the input boundary (signed mg to scalar g).
+// Watch206 periodicity gate adapted to BMA422 raw signed mg. The initial
+// qualification is unchanged; confirmed gait uses slightly shorter smoothing.
 class StepEstimator {
  aos_step_detect_t native_{};
  bool have_=false;uint32_t last_=0;
 public:
  StepEstimator(){reset();}
+ const aos_step_stats_t& stats()const{return native_.stats;}
+ unsigned pending()const{return native_.pending;}
  void reset(){have_=false;aos_step_detect_init(&native_);}
  unsigned sample(uint32_t now,int16_t x,int16_t y,int16_t z){
   if(have_&&uint32_t(now-last_)<25)return 0;

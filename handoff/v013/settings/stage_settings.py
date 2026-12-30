@@ -19,7 +19,7 @@ def patch_entry(path: Path):
   d.caps.bluetooth=true;
   const auto& bv=bleOwner.view();
   d.bleEnabled=bv.enabled;d.bleReady=bv.ready;d.bleFault=bv.fault;d.bleChallenge=bv.challenge;
-  d.blePreview=blePreview;d.bleNumber=bv.number;
+  d.blePreview=bleOwner.previewPreferred();d.bleNumber=bv.number;
 #endif
 #ifdef WATCHY_WIFI_RUNTIME
   d.caps.wifi=true;d.wifiOn=wifiOwner.radioOn();d.wifiConnected=wifiOwner.connected();
@@ -73,7 +73,7 @@ void status(){''')
         }
         forceFull=true;break;
       case I::BleForget:bleOwner.stop(true);forceFull=true;break;
-      case I::BlePreview:blePreview=bleOwner.setPreview(!blePreview,state);break;
+      case I::BlePreview:blePreview=bleOwner.setPreview(!bleOwner.previewPreferred(),state);break;
 #endif
 #ifdef WATCHY_WIFI_RUNTIME
       case I::WifiToggle:

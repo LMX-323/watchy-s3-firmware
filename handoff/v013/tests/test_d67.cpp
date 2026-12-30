@@ -393,7 +393,14 @@ static void decodeFace(const char *src, const char *dest) {
   for(unsigned i=0;i<5000;++i) for(int bit=128;bit;bit>>=1)
     fputc((bw[i]&bit ? 85 : 0)+(red[i]&bit ? 170 : 0),out);
   assert(!fclose(out));
-  assert(p.lastTrace().wire24Crc==0x7c077f3d && p.lastTrace().wire26Crc==0x310970b5);
+  // Directly verify each emitted bit against framebuffer/edge polarity;
+  // fixture-specific image integrity is checked by the script's SHA256.
+  for(size_t i=0;i<f.size();++i){
+    assert(bw[i]==uint8_t(~(f[i]^edges[i])));
+    assert(red[i]==uint8_t(~f[i]));
+  }
+  assert(p.lastTrace().wire24Crc==lab::d67Crc32(bw.data()));
+  assert(p.lastTrace().wire26Crc==lab::d67Crc32(red.data()));
 }
 
 static void testsPagePolicy(){

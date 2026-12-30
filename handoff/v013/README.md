@@ -15,7 +15,7 @@
 ```
 python stage_v013.py --base <watchy-firmware> --mite <MiteOS> --gfx <Adafruit-GFX> --work <new-empty-path>
 ```
-脚本输出 TARGET、FLAGS；复用 Arduino CLI 1.3.1 / esp32 3.3.5。FQBN: `esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,FlashMode=dio`，build property `compiler.cpp.extra_flags=<include_flags.txt>` 和 `compiler.c.elf.extra_flags=<link_flags.txt>`（无 Wi-Fi 是既有 NVS init wrapper；有 Wi-Fi 时等于必须原样使用的 `wifi_link_flags.txt`，包含全部8个链接保护项）。由于编译路径/SDK环境会影响字节，Windows 重新编译不要求与 Linux app hash 相同；必须比较本地待写 app 和烧录回读。只允许 app0 0x10000、cap 0x300000，启动后核实实际 app/flash/PSRAM。保留工厂备份和旧 app-only 方案。
+脚本输出 TARGET、FLAGS；复用 Arduino CLI 1.3.1 / esp32 3.3.5。FQBN: `esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,FlashMode=dio`，build property `compiler.cpp.extra_flags=<include_flags.txt>`、`compiler.c.extra_flags=<include_flags.txt>` 和 `compiler.c.elf.extra_flags=<link_flags.txt>`（无 Wi-Fi 是既有 NVS init wrapper；有 Wi-Fi 时等于必须原样使用的 `wifi_link_flags.txt`，包含全部8个链接保护项）。由于编译路径/SDK环境会影响字节，Windows 重新编译不要求与 Linux app hash 相同；必须比较本地待写 app 和烧录回读。只允许 app0 0x10000、cap 0x300000，启动后核实实际 app/flash/PSRAM。保留工厂备份和旧 app-only 方案。
  
 参见 docs/ACCEPTANCE.md、docs/sleep-v013.md、docs/d67-v013.md、docs/usb-sync.md 和 evidence。云端已编译、主机模拟通过；不是物理验收。
 
@@ -46,4 +46,11 @@ arduino-cli compile --fqbn 'esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,Flas
 
 本候选需由本地 Codex 完成验收后再决定是否合入 main：遵守 [app-only 验收](docs/ACCEPTANCE.md)，禁止写入整片合并镜像、NVS、分区；刷入前后核对实际 app 和 NVS 哈希；遇到驱动状态不明、屏幕异常或连接失败，不降低安全门槛。无真实权限、连接、功耗、校准或残影的物理验证，不应当作正式通过。
 
-BLE 隐私默认只读取应用标识符，不请求标题或正文。可信连接中明确开启预览才允许三种应用正文；关闭、断连或清除配对会立即清除缓存并拒收旧请求的响应。仅当已提交/显示的私密正文或配对码需要消除时额外触发一次安全全刷；常规同页更新仍保持局刷。完整云端验证见 [最终候选证据](evidence/integrated-candidate.txt)，真机仍需验收。
+BLE 仍必须先确认配对和认证连接；按用户要求，本机通知正文预览默认开启，仅允许原有三种应用正文，关闭预览时只读取应用标识符。关闭、断连或清除配对会立即清除缓存并拒收旧请求的响应。仅当已提交/显示的私密正文或配对码需要消除时额外触发一次安全全刷；常规同页更新仍保持局刷。完整云端验证见 [最终候选证据](evidence/integrated-candidate.txt)，真机仍需验收。
+
+通知中心采用三行反白列表、上/下选择、确认进入详情分页、返回保留选中UID。最多缓存8条，若确认发生容量淘汰显示8+；本地默认显示正文，仍可在设置中关闭。原版/圆体表盘有真实通知时仅替换天气图标位置为信封+数量，温度与单位不变，清空后自动恢复原缓存天气图标。电池图标采用紧凑三格，保留原有电压档位观测与未知问号。Wi-Fi 与 BLE 的关闭斜杠共用45°、双像素线和一致端点。详见 [通知界面说明](docs/notice-list.md)。
+
+
+### 最终整合与设备待核实
+
+本次以 PR6（含 PR5）为底整合通知/天气图标、无线/电池图标、计步时序、腕部PPG质量、USB天气与ADC诊断。默认构建也保留通知图标覆盖逻辑与旧chip图标，只有明确传全部五个运行时参数才编译实际五模块。使用新的 docs/combined-device-acceptance.md 逐项真机复测，云端构建/主机模拟结果见 evidence/pr6-final-integration.txt。不以合成测试替代真实测量，不发布个人设备/健康/通知日志。

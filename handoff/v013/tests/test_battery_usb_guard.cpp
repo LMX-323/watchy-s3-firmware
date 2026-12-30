@@ -4,7 +4,7 @@
 #include "../Zhiyu/sleep_runtime.hpp"
 #include <cassert>
 #include <cstdio>
-unsigned pinReads=0,adcReads=0,pinModes=0,adcConfigs=0,mockAdc=2100;
+unsigned pinReads=0,adcReads=0,pinModes=0,adcConfigs=0,mockAdc=2100,mockRawAdc=4095,rawAdcReads=0;
 int mockCharge=1;MockSerial Serial;
 using namespace lab::battery;using namespace lab::sleepdetail;
 int main(){
@@ -46,7 +46,7 @@ int main(){
  assert(c.poll(now,t,post,o)&&!o.known&&checks==22&&c.journal().flags==1);
  // Explicit RAW lookup works through even a closed guard without changing
  // automatic state or RTC OFF; restore also keeps OFF on trusted reset.
- c.stop();auto j=c.journal();unsigned begin=adcReads;assert(c.raw(100,true)&&adcReads==begin+Samples&&c.journal().flags==0);
+ c.stop();auto j=c.journal();unsigned begin=adcReads;assert(c.raw(100,true)&&adcReads==begin+Samples&&rawAdcReads==Samples&&c.journal().flags==0);
  assert(!c.poll(30000,t+30,[]{return true;},o));Runtime off;assert(!off.restore(j,true,true,t+30,true).known&&!off.active());
  puts("PASS cold startup, verified deep, USB/RX history, 20s stable disconnect, millis rollover, all 9 mid-batch reconnects, final recheck, BAT RAW/OFF");
 }

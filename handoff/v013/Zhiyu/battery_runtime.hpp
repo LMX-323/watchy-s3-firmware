@@ -40,7 +40,7 @@ class Runtime {
     const int first=level;
     for(unsigned i=0;i<Samples;++i){
       if(!clear())return false;
-      values[i]=uint16_t(analogReadMilliVolts(9));
+      values[i]=boundedSample(analogReadMilliVolts(9));
       if(!clear())return false;
       if(digitalRead(46)!=first)level=-1;
     }
@@ -67,9 +67,16 @@ class Runtime {
     if(rawSampled_&&uint32_t(now-lastRaw_)<1000)return false;
     rawSampled_=true;lastRaw_=now;
     int level;Quality q;acquire(level,q,[]{return true;});
+    // Explicit diagnostic only: a separate unsynchronised batch of nine
+    // 12-bit codes helps distinguish a possible ADC rail from a calibrated
+    // mV out-of-range result. This never authorizes bars or changes the
+    // automatic sample interval, journal, GPIO, range, or display.
+    uint16_t codes[Samples];
+    for(unsigned i=0;i<Samples;++i)codes[i]=boundedSample(analogRead(9));
+    const auto rawCode=summarize(codes);
     const auto o=interpret(q,calibration(),level,usb);
-    Serial.printf("BAT RAW adc_mv_min=%d median=%d max=%d quality=%d charge_level=%d usb=%d calibrated=%d bars_known=%d estimated_cell_mv=%d bars=%u\n",
-      q.low,q.median,q.high,q.good,level,usb,calibration().valid(),o.known,o.cellMv,unsigned(o.bars));
+    Serial.printf("BAT RAW adc_mv_min=%d median=%d max=%d quality=%d charge_level=%d usb=%d calibrated=%d bars_known=%d estimated_cell_mv=%d bars=%u reason=%s raw12_min=%d raw12_median=%d raw12_max=%d raw12_valid=%d raw12_rail_suspect=%d\n",
+      q.low,q.median,q.high,q.good,level,usb,calibration().valid(),o.known,o.cellMv,unsigned(o.bars),qualityReason(q),rawCode.low,rawCode.median,rawCode.high,rawCode.high<=4095,rawCode.high<=4095&&(rawCode.high>=4090||rawCode.low<=5));
     return true;
   }
   // The caller supplies a live guard, not a one-time bool snapshot. Fail
@@ -87,8 +94,8 @@ class Runtime {
     sampled_=true;last_=now;
     out=interpret(q,calibration(),level,false,(retained_.flags&2u)?int(retained_.bars):-1);
     retained_=record(calibration(),true,epoch,out);
-    Serial.printf("BAT OBS quality=%d charge_known=%d charging=%d usb=%d bars_known=%d bars=%u calibrated=%d\n",
-      q.good,out.chargeKnown,out.charging,false,out.known,unsigned(out.bars),out.calibrated);
+    Serial.printf("BAT OBS quality=%d charge_known=%d charging=%d usb=%d bars_known=%d bars=%u calibrated=%d reason=%s adc_mv_min=%d median=%d max=%d\n",
+      q.good,out.chargeKnown,out.charging,false,out.known,unsigned(out.bars),out.calibrated,qualityReason(q),q.low,q.median,q.high);
     return true;
   }
 };

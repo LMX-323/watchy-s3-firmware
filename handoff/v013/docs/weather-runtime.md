@@ -34,3 +34,9 @@ python tests/test_weather_usb.py
 g++ -std=c++17 -O2 -I <cJSON-header-directory> tests/test_weather_json.cpp -Wl,-l:libcjson.so.1 -o /tmp/weather_json && /tmp/weather_json
 ```
 主机覆盖参数/时间/CRC/TTL/错误 JSON/完整文档/递归深度、USB发送与回执。真机需用现有 USB 配网及实际网络，确认 Wi-Fi 联网后不冻结 UI、30 min 频度/5 min 重试/1 h TTL、非法响应拒绝/断网返回旧有效值/到期未知、冷启/深睡/蓝牙/传感器/局刷回归，测量实时 heap 与 HTTPS 耗时；USB 注入样例验收，验证圆体/原版字体图标均不重叠。模拟不等于联网或真机实测。
+
+## USB 真机发现：安全打开串口及可信时钟等待
+
+本地真机记录原直接 `serial.Serial` 打开后天气下发被拒，随后发生 USB reset（ESP_RST_USB，reset=11），时间和偏好失效；因果尚未完全独立确认。使用共享 `watchy_usb_sync.open_serial()` 在打开端口前关闭 DTR/RTS，并等待可信表端时间不早于真实天气时间戳，本地 Codex 两次同步成功。正式工具已复用这一入口，不硬编码端口，不切换 Boot/Reset，不重新设置时钟/睡眠偏好。
+
+`python tools/watchy_weather_usb.py COMx` 验证唯一请求端口 VID/PID 303A:1001 后再获取数据、复核端口身份、按顺序安全打开。最多7秒只读轮询完整 v013 `STATUS`（每轮0.55秒），要求 app0/容量/Flash/no-PSRAM 正确、可信时间、USB host、健康静止且真实 D67 ACK、非测试图、无活跃计步/PPG/天气 worker、无未确认停止。只有表端时间在数据时间戳至+10秒内才发一次 WEATHER，严格等有界的 `WEATHER OK`，拒绝、丢失ACK或异常重置不盲目重试。未编译传感器的明确 `--weather-runtime` 单独构建可用 `--weather-only`；仍检查已出现的所有传感器状态。若时间失效，关闭其他串口程序，用原 `watchy_usb_sync.py --port COMx --trust-pc-clock` 在用户确认PC时钟后恢复，睡眠偏好只有独立明确授权 `--restore-sleep on/off` 才可恢复；然后重新获取真实天气再运行；不要让天气工具隐式改时钟/偏好。若设备仍拒绝旧时间戳，检查缓存是否已有更新值，不重复发送过期数据。USB host/RX不是物理线/充电证明。本地天气更新成功后仍等正常表盘刷新。

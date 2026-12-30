@@ -1,5 +1,6 @@
 #include "../Zhiyu/battery_observation.hpp"
 #include <cassert>
+#include <cstring>
 #include <cstdio>
 using namespace lab::battery;
 int main(){
@@ -8,6 +9,10 @@ int main(){
  uint16_t noisy[Samples]={2100,2100,2100,2100,2100,2100,2100,2100,2300};
  assert(!summarize(noisy).good);noisy[8]=4095;assert(!summarize(noisy).good);noisy[8]=0;assert(!summarize(noisy).good);
  uint16_t saturated[Samples]={3134,3134,3134,3134,3134,3134,3134,3134,3134};
+ assert(boundedSample(0)==0&&boundedSample(3134)==3134&&boundedSample(65536)==65535);
+ assert(!strcmp(qualityReason(summarize(saturated)),"adc-over-range"));
+ assert(!strcmp(qualityReason(summarize(good)),"in-range"));
+ assert(!strcmp(qualityReason(summarize(noisy)),"adc-under-range")||!strcmp(qualityReason(summarize(noisy)),"adc-spread"));
  Calibration none;assert(!none.valid()&&!interpret(summarize(saturated),none,0,false).known);
  auto rough=interpret(q,none,0,false);assert(rough.known&&!rough.chargeKnown&&!rough.calibrated&&rough.bars==0);
  q.median=2600;assert(interpret(q,none,1,false).bars==1);

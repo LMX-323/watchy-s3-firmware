@@ -32,5 +32,12 @@ int main(){
   g.submit(key);assert(g.requestPasskeyDeparture(false));
   g.acknowledge();assert(!g.requestPasskeyDeparture(false));
   g.submit({});g.acknowledge();assert(!g.requestPasskeyDeparture(false));
+  // A list exposes multiple rows. Removal of a non-focused shown row still
+  // requires exactly one erase; ordinary surviving-row changes do not.
+  PrivateFrame multi;multi.note=true;multi.uid=7;multi.extra[0]=8;multi.extraCount=1;
+  notes[0].text[0]='a';notes[1].text[0]='b';g.submit(multi);g.acknowledge();
+  assert(!g.requestErase(true,true,notes,2,0));notes[1].text[0]=0;
+  assert(g.requestErase(true,true,notes,2,0));g.submit({});g.acknowledge();
+  assert(!g.requestErase(false,false,notes,0,0));
   puts("PASS private-frame erase: visible/in-flight only, one latch, ordinary status unchanged, ACK and passkey");
 }

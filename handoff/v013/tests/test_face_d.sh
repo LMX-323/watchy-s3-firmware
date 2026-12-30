@@ -32,5 +32,9 @@ fi
 "$build/test_face_d" "$build/input.raw"
 g++ -std=c++17 -Wall -Wextra -Werror "$tests/test_d67.cpp" -o "$build/test_d67"
 "$build/test_d67" "$build/input.raw" "$build/face.pgm"
-echo "fcad4af82e35dd9a07df0b4c40161e5cd1171b5040ba3395e19daff721f35227  $build/face.pgm" | sha256sum -c -
+expected=fcad4af82e35dd9a07df0b4c40161e5cd1171b5040ba3395e19daff721f35227
+if grep -q WATCHY_NOTICE_LIST "$stage/include_flags.txt"; then
+  expected=bda627eb7c907e36cc8ace8762d1adfa9e3907815576927d2c37b2b3589cdb2a
+fi
+echo "$expected  $build/face.pgm" | sha256sum -c -
 if [[ -n ${3:-} ]]; then cp "$build/face.pgm" "$3"; fi

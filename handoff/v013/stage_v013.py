@@ -104,6 +104,9 @@ if args.face == 'integrated':
         from weather.stage_weather import install as install_weather, patch_entry as patch_weather_entry
         flags+=install_weather(args.work/'dep_src')
         patch_weather_entry(target/'Zhiyu.ino')
+if args.face=='integrated':
+    from notifications.stage_notifications import install as install_notices
+    flags+=install_notices(args.work/'dep_src')
 link_flags=(args.work/'wifi_link_flags.txt').read_text(encoding='utf-8') if args.wifi_runtime else '-Wl,--wrap=nvs_flash_init'
 (args.work/'link_flags.txt').write_text(link_flags,encoding='utf-8')
 (args.work/'include_flags.txt').write_text(flags,encoding='utf-8')

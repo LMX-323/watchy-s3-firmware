@@ -41,7 +41,7 @@ def patch_entry(path: Path):
     if 'if(wifiOwner.tick())dirty=forceFull=true;' in text:
         edit('if(wifiOwner.tick())dirty=forceFull=true;','if(wifiOwner.tick())dirty=true;')
     if 'if(bleOwner.tick(state)){dirty=forceFull=true;nav.reconcile(state,peripherals);}' in text:
-        edit('#include "ble_view.hpp"','#include "ble_view.hpp"\n#include "privacy_frame.hpp"')
+        edit('#include "ble_view.hpp"','#include "ble_view.hpp"\n#include "privacy_frame.hpp"\n#include "ui/inbox.hpp"')
         edit('uint32_t submittedBleToken=0,visibleBleToken=0;',
              'uint32_t submittedBleToken=0,visibleBleToken=0;\nPrivateFrameGuard privateFrames;')
         edit('  if(bleOwner.tick(state)){dirty=forceFull=true;nav.reconcile(state,peripherals);}\n  blePreview=bleOwner.previewEnabled();', '''  const bool wasPreview=blePreview;
@@ -62,9 +62,14 @@ def patch_entry(path: Path):
         const auto selected=nav.state().selectedNote;
         if(!patternMode&&refreshView().scope==D67ViewScope::App&&
            refreshView().page==uint8_t(mite::Page::Notifications)&&blePreview&&
-           state.bleDesired&&state.bleConnected&&state.notificationCount<=4&&selected<state.notificationCount&&
-           state.notifications[selected].text[0]){
-          privateFrame.note=true;privateFrame.uid=state.notifications[selected].uid;
+           state.bleDesired&&state.bleConnected&&selected<watchy::inbox::count(state)){
+          const auto& n=nav.state();
+          const auto first=n.noteDetail?selected:watchy::inbox::first(selected,watchy::inbox::count(state));
+          const unsigned end=n.noteDetail?unsigned(selected)+1:unsigned(first)+watchy::inbox::Rows;
+          for(unsigned i=first;i<end&&i<watchy::inbox::count(state);++i)if(state.notifications[i].text[0]){
+            if(!privateFrame.note){privateFrame.note=true;privateFrame.uid=state.notifications[i].uid;}
+            else if(privateFrame.extraCount<3)privateFrame.extra[privateFrame.extraCount++]=state.notifications[i].uid;
+          }
         }
         privateFrames.submit(privateFrame);
         if(!wasBusy){visibleBleToken=submittedBleToken;privateFrames.acknowledge();}''')
@@ -79,7 +84,7 @@ def patch_entry(path: Path):
     edit('unsigned(t.partialSinceFull));','unsigned(t.partialSinceFull),unsigned(t.view.scope),unsigned(t.view.page),unsigned(t.view.subpage),unsigned(t.view.family));')
     edit('if(!wasBusy){completedRevision=drawnRevision;displayedEpoch=submittedEpoch;}',
          'if(!wasBusy){completedRevision=drawnRevision;displayedEpoch=submittedEpoch;const auto& v=panel.displayedView();Serial.printf("D67 ACK unchanged scope=%u view=%u subpage=%u family=%u\\n",unsigned(v.scope),unsigned(v.page),unsigned(v.subpage),unsigned(v.family));}')
-    if '#include "privacy_frame.hpp"' in text:
+    if '#include "privacy_frame.hpp"\n#include "ui/inbox.hpp"' in text:
         edit('    if(mask==1&&settingsConfirm.request', '    if(mask==1&&privateFrames.erasePending()){settingsConfirm.cancel();return;}\n    if(mask==1&&settingsConfirm.request')
         edit('    if(!renderFault&&!panel.fault()&&!panel.busy()&&dirty&&esp_timer_get_time()>=nextDraw){', '''    if(!renderFault&&!panel.fault()&&!panel.busy()&&dirty&&esp_timer_get_time()>=nextDraw){
 #ifdef WATCHY_BLE_RUNTIME

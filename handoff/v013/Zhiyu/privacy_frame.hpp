@@ -2,7 +2,7 @@
 #include <stdint.h>
 #include <stddef.h>
 namespace lab {
-struct PrivateFrame { bool note=false;uint32_t uid=0,passkey=0; };
+struct PrivateFrame { bool note=false;uint32_t uid=0,passkey=0; uint32_t extra[3]{};uint8_t extraCount=0; };
 // Track only whether an acknowledged/in-flight frame exposed private content,
 // never copy notification bytes. Ask for one safety erase if the exposed UID
 // ceases to have content, preview/link is revoked, or a passkey ceases to match.
@@ -14,9 +14,11 @@ class PrivateFrameGuard {
     if(f.passkey && f.passkey!=challenge)return true;
     if(!f.note)return false;
     if(!preview||!connected)return true;
-    if(count>4)count=4;
-    for(size_t n=0;n<count;++n)if(notes[n].uid==f.uid&&notes[n].text[0])return false;
-    return true;
+    if(count>8)count=8;
+    auto present=[&](uint32_t uid){for(size_t n=0;n<count;++n)if(notes[n].uid==uid&&notes[n].text[0])return true;return false;};
+    if(!present(f.uid))return true;
+    for(uint8_t i=0;i<f.extraCount&&i<3;i++)if(!present(f.extra[i]))return true;
+    return false;
   }
 public:
   bool erasePending()const{return pending_;}

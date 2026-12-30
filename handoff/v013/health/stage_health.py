@@ -221,6 +221,11 @@ void action(uint8_t mask){''')
   const auto& hv=healthRuntime.view();
   Serial.printf("PPG phase=%u progress=%u fault=%u awake=%d shutdown_required=%d\\n",unsigned(hv.phase),unsigned(hv.progressPct),
     unsigned(healthRuntime.failure()),healthRuntime.awakeRequired(),hv.stopRequired);
+  const auto& pd=healthRuntime.diagnostics();
+  Serial.printf("PPG Q adc=0x%02x gain_changed=%u motion_missing=%u motion_gate=%u low_red=%u low_ir=%u high_red=%u high_ir=%u accepted=%u resets=%u longest=%u quality=%u\\n",
+    unsigned(pd.adcConfig),unsigned(pd.gainChanged),unsigned(pd.motionMissing),unsigned(pd.motionGate),
+    unsigned(pd.lowRed),unsigned(pd.lowIr),unsigned(pd.highRed),unsigned(pd.highIr),unsigned(pd.accepted),
+    unsigned(pd.windowResets),unsigned(pd.longest),unsigned(pd.quality));
   Serial.printf("PPG BG interval_min=%u manual_verified=%d awake_window=%d unknown_battery_allowed=%d\\n",unsigned(ppgSchedule.interval()),ppgSchedule.verified(),healthBackgroundActive,ppgSchedule.allowUnknownBattery());''')
     edit('bool stepSafe(){return enabled', 'bool stepSafe(){return !healthRuntime.awakeRequired()&&enabled')
     edit('  lab::restoreSteps();','  lab::restoreSteps();\n  if(lab::boardOK()){lab::healthRuntime.recover(millis());lab::restoreHealthSchedule();}')

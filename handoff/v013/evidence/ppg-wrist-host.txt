@@ -1,0 +1,3 @@
+Base 8f9d50a10b94560ccbfb0c855e2d8b77984c7f27
+PPG runtime: 8 groups PASS (wrist gain/filter and safety); physical provenance path mocked, 75 bpm synthetic pulse, SpO2 invalid absent calibration
+PPG background: 6 groups PASS (manual gate, no catch-up, deep RTC, freshness, off/corruption/clock)

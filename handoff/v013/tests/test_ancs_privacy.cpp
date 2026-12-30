@@ -23,7 +23,7 @@ void start(Session&s){
 void note(Session&s,uint8_t uid,uint8_t event=0){uint8_t b[]={event,0,4,1,uid,0,0,0};s.incoming(s.epoch(),20,false,b,sizeof b,1000,0);}
 void ack(Session&s){s.writeDone(s.epoch(),true,1000);}
 void control(Wire&w,uint8_t uid,bool body){
-    const std::vector<uint8_t> expected=body?std::vector<uint8_t>{0,uid,0,0,0,1,24,0,3,64,0}:std::vector<uint8_t>{0,uid,0,0,0,0};
+    const std::vector<uint8_t> expected=body?std::vector<uint8_t>{0,uid,0,0,0,1,48,0,3,160,0}:std::vector<uint8_t>{0,uid,0,0,0,0};
     assert(w.writes.back().handle==30&&w.writes.back().bytes==expected);
 }
 void append(std::vector<uint8_t>&v,uint8_t i,const std::string&s){v.push_back(i);v.push_back(uint8_t(s.size()));v.push_back(0);v.insert(v.end(),s.begin(),s.end());}
@@ -100,10 +100,23 @@ void duplicatePrivacyOff(){
     s.setPreview(false);source(s,w,1,"com.tencent.xin",1);const auto n=w.writes.size();s.poll(1000);
     check(s,1,"");assert(w.writes.size()==n&&s.inbox().changeSerial()==serial+1);
 }
+void boundedLongAndOverflow(){
+    Wire w;Session s(w);start(s);s.setPreview(true);
+    // Maximum authorized title/body and fragmented response remain intact.
+    source(s,w,1,"com.tencent.xin");s.poll(1000);control(w,1,true);ack(s);
+    auto r=std::vector<uint8_t>{0,1,0,0,0};append(r,1,std::string(48,'T'));append(r,3,std::string(160,'M'));
+    response(s,r);Note n{};assert(s.inbox().get(0,n)&&std::string(n.text).size()==210);
+    // Nine unique allowed sources evict one, report bounded truncation; duplicate never increments count.
+    s.setPreview(false);
+    for(uint8_t idv=2;idv<=9;idv++)source(s,w,idv,"com.tencent.mqq");
+    assert(s.inbox().count()==8&&s.inbox().truncated());
+    source(s,w,9,"com.tencent.mqq",1);assert(s.inbox().count()==8&&s.inbox().truncated());
+    s.disconnected(s.epoch());assert(!s.inbox().count()&&!s.inbox().truncated());
+}
 void disconnect(){
     Wire w;Session s(w);start(s);s.setPreview(true);source(s,w,1,"com.tencent.xin");s.poll(1000);control(w,1,true);ack(s);
     const auto e=s.epoch();s.disconnected(e);check(s,0,"");const auto r=body(1);s.incoming(e,10,false,r.data(),r.size(),110,0);
     start(s);source(s,w,2,"com.openai.chat");const auto n=w.writes.size();s.poll(1000);assert(w.writes.size()==n);check(s,1,"");
 }
 }
-int main(){defaultHidden();explicitPreview();disableBeforeDispatch();disableInFlight();disconnect();duplicatePreview();duplicatePrivacyOff();std::cout<<"ANCS privacy: 7 groups PASS, including all 24 in-flight byte splits\n";}
+int main(){defaultHidden();explicitPreview();disableBeforeDispatch();disableInFlight();disconnect();duplicatePreview();duplicatePrivacyOff();boundedLongAndOverflow();std::cout<<"ANCS privacy: 8 groups PASS, including all 24 in-flight byte splits\n";}

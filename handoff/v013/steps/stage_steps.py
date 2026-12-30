@@ -55,6 +55,9 @@ void restoreSteps(){
 }
 void stepStatus(){
  Serial.printf("STEP scope=observed-not-all-day mode=%u verified=%d background=%d addr=0x%02x running=%d valid=%d count=%lu stop_unverified=%d\\n",unsigned(stepSchedule.mode()),stepRuntime.manualVerified(),stepRuntime.backgroundRunning(),unsigned(stepRuntime.addr()),stepRuntime.running(),stepRuntime.known(),(unsigned long)stepRuntime.count(),stepRuntime.unsafe());
+ const auto d=stepRuntime.diagnostics();
+ Serial.printf("STEP DIAG elapsed_ms=%lu setup_ms=%lu polls=%lu ready_misses=%lu bus_errors=%lu invalid=%lu samples=%lu start_delay_ms=%lu max_gap_ms=%lu gaps_gt80=%lu gaps_gt160=%lu peaks=%lu amp_reject=%lu cadence_reject=%lu gate_defer=%lu gate_loss=%lu qualified_runs=%lu confirmed=%lu pending=%lu credited=%lu\\n",
+  (unsigned long)d.duration,(unsigned long)d.setupMs,(unsigned long)d.polls,(unsigned long)d.notReady,(unsigned long)d.busErrors,(unsigned long)d.invalid,(unsigned long)d.good,(unsigned long)d.firstDelay,(unsigned long)d.maxGap,(unsigned long)d.gaps80,(unsigned long)d.gaps160,(unsigned long)d.detector.candidates,(unsigned long)d.detector.amplitudeRejects,(unsigned long)d.detector.cadenceRejects,(unsigned long)d.detector.deferredPeaks,(unsigned long)d.detector.lostRuns,(unsigned long)d.detector.qualifiedRuns,(unsigned long)d.detector.credited,(unsigned long)d.pending,(unsigned long)d.sessionCredits);
 }
 bool stepSafe(){return enabled&&!renderFault&&!panel.fault()&&!panel.busy()&&!dirty&&!pendingPartial&&!patternMode&&drawnRevision&&completedRevision==drawnRevision;}
 void stepSync(uint64_t epoch,bool immediate=false){

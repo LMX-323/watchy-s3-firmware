@@ -51,6 +51,27 @@ bool Ancs::wasSeen(uint32_t uid) const {'''),
         state_=State::NeedBody;std::memset(response_,0,sizeof response_);used_=0;return Result::Accepted;'''),
         ('    if(!cancelled){\n        char text','    if(!cancelled&&preview_&&!active_.bodySuppressed){\n        char text')
     ])
+    edit('watchy_bridge.hpp',[
+        ('    uint32_t dropped() const {return dropped_;}', '    uint32_t dropped() const {return dropped_;}\n    bool truncated() const {return truncated_;}'),
+        ('bool ready_=false, poisoned_=false, alert_=false,preview_=false;', 'bool ready_=false, poisoned_=false, alert_=false,preview_=false,truncated_=false;')
+    ])
+    edit('watchy_bridge.cpp',[
+        ('preview_=false;count_', 'preview_=false;truncated_=false;count_'),
+        ('if(count_==maxNotes)--count_;', 'if(count_==maxNotes){--count_;truncated_=true;}')
+    ])
+    edit('watchy_bridge.hpp',[
+        ('textBytes = 96,', 'textBytes = 224,'),
+        ('uint8_t response_[128]{};', 'uint8_t response_[224]{};')
+    ])
+    edit('watchy_bridge.cpp',[
+        ('if(titleLen>24)return;', 'if(titleLen>48)return;'),
+        ('// Title 24 bytes, Message 64 bytes. Keep this small enough for 128-byte response buffer.', '// Title 48 bytes, Message 160 bytes, bounded 224-byte response buffer.'),
+        ('req.bytes[6]=24;', 'req.bytes[6]=48;'),
+        ('req.bytes[9]=64;', 'req.bytes[9]=160;'),
+        ('app?sizeof response_-8:24', 'app?sizeof response_-8:48'),
+        ('if(l2>64)return fail();', 'if(l2>160)return fail();')
+    ])
+    edit('nimble_ancs.cpp',[('uint8_t bytes[128]{};','uint8_t bytes[256]{};')])
     edit('ancs_transport.hpp', [('    bool takeAlert()','    void setPreview(bool enabled){bridge_.setPreview(enabled&&state_==State::Ready);}\n    bool takeAlert()')])
     edit('nimble_ancs.hpp',[('    bool takeAlert()','    void setPreview(bool enabled){session_.setPreview(enabled);}\n    bool takeAlert()')])
     edit('nimble_pairing.hpp',[('    bool takeAlert()','    void setPreview(bool enabled){ancs_.setPreview(enabled&&notifications()!=nullptr);}\n    bool takeAlert()')])

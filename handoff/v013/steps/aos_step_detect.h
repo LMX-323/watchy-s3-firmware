@@ -26,6 +26,7 @@
 
 #define AOS_STEP_TAU_G_MS    2000
 #define AOS_STEP_TAU_LP_MS   160
+#define AOS_STEP_TAU_WALK_MS 140 // only after confirmed recurring gait
 #define AOS_STEP_THR_MIN     0.03f
 #define AOS_STEP_THR_FRAC    0.30f
 #define AOS_STEP_MIN_MS      330
@@ -40,6 +41,7 @@
 #define AOS_STEP_ENTER_LONG   0.42f
 #define AOS_STEP_KEEP         0.25f
 
+typedef struct {uint32_t candidates,amplitudeRejects,cadenceRejects,deferredPeaks,lostRuns,qualifiedRuns,credited;} aos_step_stats_t;
 typedef struct {
     bool     started;
     uint32_t prev_t;
@@ -57,6 +59,7 @@ typedef struct {
     uint8_t  pending_head;
     uint8_t  pending, strong_hits, moderate_hits, previous_lag, misses;
     bool     walking;
+    aos_step_stats_t stats; // aggregate-only, session diagnostics
 } aos_step_detect_t;
 
 void aos_step_detect_init(aos_step_detect_t *d);

@@ -1,7 +1,7 @@
 #include "../Zhiyu/battery_runtime.hpp"
 #include <cassert>
 #include <cstdio>
-unsigned pinReads=0,adcReads=0,pinModes=0,adcConfigs=0,mockAdc=2100;
+unsigned pinReads=0,adcReads=0,pinModes=0,adcConfigs=0,mockAdc=2100,mockRawAdc=4095,rawAdcReads=0;
 int mockCharge=1;
 MockSerial Serial;
 using namespace lab::battery;
@@ -30,7 +30,9 @@ int main(){
  assert(retainedOff.start()&&retainedOff.active());
  mockAdc=3134;assert(retainedOff.poll(0,t+121,[]{return true;},o)&&!o.known);
  assert(retainedOff.journal().flags==1);
- unsigned prev=adcReads;assert(r.raw(0,true)&&adcReads==prev+Samples);
- assert(!r.raw(999,true)&&adcReads==prev+Samples);
+ assert(rawAdcReads==0); // automatic polling never performs raw code diagnostic conversions
+ mockAdc=65536u+2100u;Runtime widened;assert(widened.poll(0,t+122,[]{return true;},o)&&!o.known&&rawAdcReads==0);
+ unsigned prev=adcReads;assert(r.raw(0,true)&&adcReads==prev+Samples&&rawAdcReads==Samples);
+ assert(!r.raw(999,true)&&adcReads==prev+Samples&&rawAdcReads==Samples);
  puts("PASS battery runtime default ON, no USB sampling, interval, RTC OFF, saturation, raw diagnostic rate");
 }
