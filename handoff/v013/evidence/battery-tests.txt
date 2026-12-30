@@ -1,0 +1,14 @@
+Battery candidate v3 base: 7639e6eab32357914b289d9e3882314f25ee739b.
+Exact staged 112-file canonical base manifest:
+2f0cfb91f4a607ce8b14bc5111140759722bd12f4c6d4ac3cff700eca9c6a851
+Host: g++ -std=c++11 -Wall -Wextra -Werror tests/test_battery.cpp
+PASS battery quality, calibration, charge, USB, coarse proxy, rate/wrap, RTC opt-in/corruption/fingerprint and cache freshness.
+Mock Arduino runtime default + synthetic calibrated configurations:
+PASS runtime: no hardware read before opt-in, raw rate guard, RTC cadence and disabled fallback.
+Actual target: Arduino CLI 1.3.1 / ESP32 core 3.3.5.
+FQBN: esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,FlashMode=dio
+Default uncalibrated candidate program 807275 / 3145728 bytes.
+Static RAM 52920 / 327680, available 274760 bytes.
+App binary 807584 bytes, SHA256 4a2082309b8d16394d53d2994dffe36025b3bbf9578cdb55bfed755b262ed9d9.
+Synthetic calibration compile (NOT FOR DEVICE): program 807851 bytes, static RAM 52920.
+No board access, no ADC reads on actual hardware, no flashing. Hardware calibration and electrical safety still require seller-confirmed data and controlled acceptance.
