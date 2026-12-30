@@ -24,6 +24,10 @@ def patch_entry(path: Path):
     edit('SleepRuntime sleep;','''SleepRuntime sleep;
 RTC_NOINIT_ATTR WeatherJournal rtcWeather;
 WeatherCache weatherCache;
+#ifdef WATCHY_SHORTCUT_SYNC
+ShortcutStore shortcutStore;
+uint32_t shortcutUiEpoch=0;bool shortcutUiReady=false;
+#endif
 #ifdef WATCHY_WIFI_RUNTIME
 WeatherRuntime weatherRuntime;
 #endif
@@ -73,15 +77,38 @@ void restoreWeather(){
 #endif
    ,epoch,weatherCache))saveWeather();
 #endif''')
+    # BLE owner has resolved trust, pending generation and disconnect before
+    # consuming any shortcut payload. No dirty/forceFull or timer here.
+    if '  if(bleOwner.tick(state)){dirty=true;nav.reconcile(state,peripherals);}' in s:
+        edit('  if(bleOwner.tick(state)){dirty=true;nav.reconcile(state,peripherals);}', '''  if(bleOwner.tick(state)){dirty=true;nav.reconcile(state,peripherals);}
+#ifdef WATCHY_SHORTCUT_SYNC
+  const auto link=bleOwner.shortcutEpoch();
+  const bool shortcutReady=bleOwner.shortcutReady();
+  if(link!=shortcutUiEpoch||shortcutReady!=shortcutUiReady){
+    shortcutStore.clear();shortcutUiEpoch=link;shortcutUiReady=shortcutReady;
+  }
+  if(sleep.timeValid()&&bleOwner.shortcutPending()){
+    lab::ShortcutPacket weatherPacket;
+    if(bleOwner.takeShortcut(weatherPacket)&&shortcutStore.put(weatherPacket,epoch,weatherCache)&&
+       weatherPacket.kind==ShortcutKind::Weather&&weatherPacket.weather.sky)saveWeather();
+  }
+#endif''')
     # Insert observation in both optional variants, plus default non-radio render.
     marker='        mite_stockface::Observations obs{};'
     if marker in s:
-        s=s.replace(marker,marker+'\n        {const auto w=weatherCache.get(epoch);obs.weatherSky=w.sky;obs.weatherC=w.celsius;}')
+        s=s.replace(marker,marker+'\n        {const auto w=weatherCache.get(epoch);obs.weatherSky=w.sky;obs.weatherC=w.celsius;\n#ifdef WATCHY_SHORTCUT_SYNC\n        const auto* detail=shortcutStore.weather(epoch);\n        if(detail&&detail->sky==0&&(!weatherCache.valid(epoch)||detail->stamp>=weatherCache.journal().stamp)){\n          obs.weatherSky=4;obs.weatherC=detail->celsius;\n        }\n#endif\n        }')
     old='      else r=mite_zh::render(state,false,peripherals,nav,frame,mite2::Gate::Interactive,options);'
     if old in s:
         edit(old,'''      else {
         mite_stockface::Observations obs{};
-        {const auto w=weatherCache.get(epoch);obs.weatherSky=w.sky;obs.weatherC=w.celsius;}
+        {const auto w=weatherCache.get(epoch);obs.weatherSky=w.sky;obs.weatherC=w.celsius;
+#ifdef WATCHY_SHORTCUT_SYNC
+        const auto* detail=shortcutStore.weather(epoch);
+        if(detail&&detail->sky==0&&(!weatherCache.valid(epoch)||detail->stamp>=weatherCache.journal().stamp)){
+          obs.weatherSky=4;obs.weatherC=detail->celsius;
+        }
+#endif
+        }
         r=mite_zh::render(state,false,peripherals,nav,frame,mite2::Gate::Interactive,options,mite_zh::PairingObservation::Unknown,obs);
       }''')
     edit('  lab::restoreBattery();','  lab::restoreBattery();\n  lab::restoreWeather();')

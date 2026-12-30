@@ -1,4 +1,5 @@
-#pragma once
+#ifndef WATCHY_V013_WEATHER_CACHE_HPP
+#define WATCHY_V013_WEATHER_CACHE_HPP
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
@@ -51,3 +52,5 @@ inline bool weatherUsb(const char*line,uint64_t &stamp,WeatherReading &out){
  stamp=t;out.sky=uint8_t(sky);out.celsius=int8_t(temp);return true;
 }
 }
+
+#endif // WATCHY_V013_WEATHER_CACHE_HPP

@@ -84,7 +84,12 @@ struct BleView {
   uint8_t phase=0,count=0;bool overflow=false;
   watchy::Notification notes[watchy::NotificationCapacity]{};
 };
+#ifdef WATCHY_SHORTCUT_SYNC
+static_assert(sizeof(watchy_bridge::Ancs)<=4096,"ANCS + isolated shortcut packet/response budget");
+struct ShortcutEnvelope{uint32_t generation=0,link=0;lab::ShortcutPacket data{};};
+#else
 static_assert(sizeof(watchy_bridge::Ancs)<=2700,"expanded 8-entry ANCS memory budget");
+#endif
 static_assert(sizeof(watchy_bridge::Note)<=248,"notification record budget");
 static_assert(sizeof(watchy_bridge::TaskInbox)<256,"existing agent inbox budget");
 static_assert(sizeof(BleView)<=2304,"BLE snapshot queue/stack budget");
@@ -110,6 +115,25 @@ class BleRuntime {
   static inline uint32_t lastBoxSerial=0;
   static inline bool havePublished=false;
   static inline BleView hostScratch{};
+#ifdef WATCHY_SHORTCUT_SYNC
+  static inline QueueHandle_t shortcutFrames=nullptr;
+  static inline std::atomic<uint32_t> shortcutRequest{0},shortcutLink{0};
+  static inline uint32_t appliedShortcut=0;
+  static inline bool hostShortcutReady=false;
+  static inline ShortcutEnvelope shortcutScratch{};
+  // Host task only. New session/consent invalidates any in-flight request and
+  // pending queue; link counter lets UI erase data even if it missed a down view.
+  static void shortcutGate(){
+    const auto request=shortcutRequest.load();
+    const bool ready=pairing&&!hostLost.load()&&hostWanted&&!stopRequest.pending()&&pairing->notifications()!=nullptr;
+    if(request==appliedShortcut&&ready==hostShortcutReady)return;
+    if(pairing)pairing->setShortcut(false);
+    if(ready!=hostShortcutReady)shortcutLink.fetch_add(1u);
+    hostShortcutReady=ready;appliedShortcut=request;
+    xQueueReset(shortcutFrames);shortcutScratch={};
+    if(ready&&(request&1u))pairing->setShortcut(true);
+  }
+#endif
   static void clearText(BleView& v){for(auto& n:v.notes)memset(n.text,0,sizeof n.text);}
   static void clearStateText(watchy::State& state){for(auto& n:state.notifications)memset(n.text,0,sizeof n.text);}
   void invalidatePreview(){previewRequest.fetch_add(2u);clearText(view_);}
@@ -146,6 +170,10 @@ class BleRuntime {
     // Callback executes on the host task. No GAP calls after reset; scrub
     // transport and volatile security slots while the controller is untrusted.
     if(pairing)pairing->hostReset();
+#ifdef WATCHY_SHORTCUT_SYNC
+    hostShortcutReady=false;shortcutLink.fetch_add(1u);
+    xQueueReset(shortcutFrames);shortcutScratch={};
+#endif
     BleRamStore::clear();publish();
   }
   static void onSync(){
@@ -161,7 +189,7 @@ class BleRuntime {
         if(requestedStop&2u)pairing->revoke(true);else pairing->cancel();
       }
       Command c;while(xQueueReceive(requests,&c,0)==pdTRUE){
-        if(requestedStop)continue; // stale accept/start cannot overtake stop
+        if(requestedStop||stopRequest.pending())continue; // stale accept/start cannot overtake stop
         switch(c.kind){
           case CommandKind::Start:hostWanted=true;beginPending=true;reconnect.reset();break;
           case CommandKind::Cancel:hostWanted=false;beginPending=false;reconnect.reset();pairing->cancel();break;
@@ -177,7 +205,19 @@ class BleRuntime {
         appliedPreview=requestedPreview;hostReady=ready;
         if(ready&&(requestedPreview&1u))pairing->setPreview(true);
       }
+#ifdef WATCHY_SHORTCUT_SYNC
+      shortcutGate();
+#endif
       pairing->poll();
+#ifdef WATCHY_SHORTCUT_SYNC
+      shortcutGate();
+      if(hostShortcutReady&&(appliedShortcut&1u)&&!stopRequest.pending()&&
+        shortcutRequest.load()==appliedShortcut&&pairing->takeShortcut(shortcutScratch.data)){
+        shortcutScratch.generation=appliedShortcut;shortcutScratch.link=shortcutLink.load();
+        (void)xQueueSend(shortcutFrames,&shortcutScratch,0); // bounded drop, no retry/wake
+        shortcutScratch={};
+      }
+#endif
       if(beginPending&&!stopRequest.pending()&&(pairing->policy().state()==PairingState::Off||pairing->policy().state()==PairingState::Cooldown)){
         bool known=pairing->policy().trusted().valid();
         // Initial attempt is physically authorized once, not an automatic
@@ -228,12 +268,36 @@ public:
     clearText(view_);clearStateText(state);
     return previewEnabled();
   }
+#ifdef WATCHY_SHORTCUT_SYNC
+  bool shortcutPreferred()const{return (shortcutRequest.load()&1u)!=0;}
+  bool shortcutReady()const{return shortcutPreferred()&&wanted&&view_.ready&&!unsafe;}
+  uint32_t shortcutEpoch()const{return shortcutLink.load();}
+  void setShortcut(bool enabled){
+    const auto old=shortcutRequest.load();
+    shortcutRequest.store(((old+2u)&~1u)|(enabled?1u:0u));
+    if(shortcutFrames)xQueueReset(shortcutFrames);
+  }
+  bool shortcutPending()const{return shortcutFrames&&shortcutReady()&&uxQueueMessagesWaiting(shortcutFrames);}
+  bool takeShortcut(lab::ShortcutPacket& data){
+    if(!shortcutFrames||!shortcutReady()||!uxQueueMessagesWaiting(shortcutFrames))return false;
+    ShortcutEnvelope v;
+    if(xQueueReceive(shortcutFrames,&v,0)!=pdTRUE)return false;
+    if(v.generation!=shortcutRequest.load()||v.link!=shortcutLink.load()||!shortcutReady())return false;
+    data=v.data;return true;
+  }
+#endif
   bool observationKnown()const{return !unsafe&&(!started||sync.load());}
   bool radioOn()const{return started&&sync.load()&&!unsafe;}
   bool start(){
     if(unsafe||started)return false;
     if(!requests)requests=xQueueCreate(8,sizeof(Command));if(!views)views=xQueueCreate(1,sizeof(BleView));
     if(!requests||!views)return false;
+#ifdef WATCHY_SHORTCUT_SYNC
+    if(!shortcutFrames)shortcutFrames=xQueueCreate(4,sizeof(ShortcutEnvelope));
+    if(!shortcutFrames)return false;
+    xQueueReset(shortcutFrames);shortcutRequest.fetch_add(2u);shortcutLink.fetch_add(1u);
+    appliedShortcut=shortcutRequest.load();hostShortcutReady=false;shortcutScratch={};
+#endif
     xQueueReset(requests);xQueueReset(views);stopRequest.clear();view_={};hostScratch={};havePublished=false;lastBoxSerial=0;reconnect.reset();invalidatePreview();appliedPreview=previewRequest.load();hostReady=false;hostLost=false;sync=false;quiescent=false;hostIdle=false;
     // If initialization fails, never assume the controller is stopped; remain awake until reboot.
     if(nimble_port_init()!=ESP_OK){unsafe=true;view_.fault=true;return false;}
@@ -248,6 +312,10 @@ public:
   void stop(bool forget=false){
     invalidatePreview();wanted=false;view_.enabled=false;view_.ready=false;view_.challenge=false;view_.count=0;
     memset(view_.notes,0,sizeof(view_.notes));
+#ifdef WATCHY_SHORTCUT_SYNC
+    shortcutRequest.fetch_add(2u);
+    if(shortcutFrames)xQueueReset(shortcutFrames);
+#endif
     if(started)stopRequest.request(forget);
   }
   bool tick(watchy::State& state){
