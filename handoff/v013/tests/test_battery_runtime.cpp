@@ -34,5 +34,12 @@ int main(){
  mockAdc=65536u+2100u;Runtime widened;assert(widened.poll(0,t+122,[]{return true;},o)&&!o.known&&rawAdcReads==0);
  unsigned prev=adcReads;assert(r.raw(0,true)&&adcReads==prev+Samples&&rawAdcReads==Samples);
  assert(!r.raw(999,true)&&adcReads==prev+Samples&&rawAdcReads==Samples);
+ // Public maintenance review is diagnostics only; no ADC/direction writes,
+ // no effective calibration or cache changes, and BAT OFF remains OFF.
+ const auto beforeJournal=retainedOff.journal();const unsigned beforeAdc=adcReads,beforePin=pinReads,beforeMode=pinModes,beforeConf=adcConfigs;
+ Runtime::calInfo();assert(Runtime::calCheck("1900 3300 2650 4200 2275 3750 -1"));assert(!Runtime::calCheck("1900 3300 bad"));
+ assert(adcReads==beforeAdc&&pinReads==beforePin&&pinModes==beforeMode&&adcConfigs==beforeConf);
+ const auto afterJournal=retainedOff.journal();assert(beforeJournal.flags==afterJournal.flags&&beforeJournal.checksum==afterJournal.checksum&&beforeJournal.calibration==afterJournal.calibration);
+ puts("PASS BAT CAL INFO/CHECK command targets have no hardware or journal side effects");
  puts("PASS battery runtime default ON, no USB sampling, interval, RTC OFF, saturation, raw diagnostic rate");
 }

@@ -398,6 +398,9 @@ public:
   }
   bool restored() const { return wokeValid_; }
   uint32_t sleepSequence() const { return wokeValid_ ? previous_.seq : 0; }
+  // Trust the already-validated sequence/wall times only. This is an observed
+  // sleep window (includes entry/boot overhead), not measured deep-state time.
+  uint64_t restoredSleepWindowMs()const{return wokeValid_&&bootUs_>=previous_.startUs?(bootUs_-previous_.startUs)/1000:0;}
   uint32_t nextSleepSequence() const { return seq_==UINT32_MAX ? 1u : seq_+1u; }
   bool timeValid() const { return trusted_; }
   void activity() { lastActivity_=millis(); grace_=sleepdetail::kKeyWindow; blocked_="grace"; }
@@ -507,7 +510,7 @@ public:
       // the still-held key normally (no reset). Don't write a retention record.
       clearWakeSources(); restoreDigitalKeys(); activity(); return false;
     }
-    // Optional callback may write only a bounded RTC display-retention record,
+    // Optional callback may write only bounded RTC retention / diagnostic records,
     // keyed to this candidate sequence. Never change radio/power/I/O or block.
     const uint32_t nextSeq=nextSleepSequence();
     if (beforeEnter) beforeEnter(nextSeq);

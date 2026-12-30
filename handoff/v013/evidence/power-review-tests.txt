@@ -1,0 +1,11 @@
+BASE 49f67662c6f45818358220f45c1cb625ff790f73
+PASS power ledger overlapping flags, rollover, trusted matching deep sequence, CRC, reset, rejected/warm/corrupt retention, saturation (C++11 Werror)
+PASS independent three-point voltage review, no saturation extrapolation, unknown charge, partial span, malformed input, no calibration state change
+PASS BAT CAL INFO/CHECK command targets have no hardware or journal side effects
+PASS all existing sleep policy tests: key arbitration, millis wrap, continuity, timer/EXT1, brownout/power/warm/deep time, USB, safety lock, maintenance preference
+PASS battery rough/calibrated, hysteresis, saturation3134, USB/charge, RTC cache/OFF retention, raw diagnostic limit
+PASS cold startup, verified deep, USB/RX history, 20s stable disconnect, millis rollover, all 9 mid-batch reconnects, final recheck, BAT RAW/OFF
+Canonical 112 staged dependency files SHA256 2f0cfb91f4a607ce8b14bc5111140759722bd12f4c6d4ac3cff700eca9c6a851
+PASS actual five-runtime staged entry single shared motion bus, stable USB PPG gate, scheduler order/lease, weather deferral, stop/restart/deep guards, existing wake owner/all8 NVS linker flags
+PASS actual power entry/read-only commands/RTC hook/USB/idle-stop guard; no added wake/IO in callback
+PASS power entry checks also in default integrated and stock staging (without radios/sensors).

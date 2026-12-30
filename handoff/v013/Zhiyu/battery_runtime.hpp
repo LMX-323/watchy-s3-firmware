@@ -1,5 +1,6 @@
 #pragma once
 #include "battery_observation.hpp"
+#include "battery_review.hpp"
 #include <Arduino.h>
 #ifndef WATCHY_BAT_ADC_LOW_MV
 #define WATCHY_BAT_ADC_LOW_MV 0
@@ -48,6 +49,9 @@ class Runtime {
     quality=summarize(values);return true;
   }
  public:
+  static void calInfo(){const auto c=calibration();Serial.printf("BAT CAL INFO applied=%d adc_low=%d cell_low=%d adc_high=%d cell_high=%d charge_level_declared=%d adc_limit=%d mode=%s\n",c.valid(),c.adcLow,c.cellLow,c.adcHigh,c.cellHigh,c.chargeActive,AdcMaxMv,c.valid()?"voltage-band-measured-fit":"rough-or-unknown");}
+  static bool calCheck(const char* args){int v[7]{};if(!parseReview(args,v))return false;const auto r=review(v[0],v[1],v[2],v[3],v[4],v[5],v[6]);
+    Serial.printf("BAT CAL CHECK plausible=%d fit_ok=%d ui_candidate=%d predicted_mid_mv=%d check_residual_mv=%d reason=%s applied=0\n",r.plausible,r.fitOk,r.uiReady,r.predicted,r.residual,r.why);return true;}
   bool active()const{return active_;}
   bool start(){if(!active_){active_=true;sampled_=false;delayedEpoch_=0;retained_=record(calibration(),true,0,Observation{});}return true;}
   void stop(){active_=false;sampled_=false;delayedEpoch_=0;retained_=record(calibration(),false,0,Observation{});}

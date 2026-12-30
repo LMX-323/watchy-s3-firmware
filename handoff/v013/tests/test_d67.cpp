@@ -17,7 +17,8 @@ struct MockIO {
   bool transferOpen = false;
   std::vector<Cmd> log;
   std::vector<bool> resets;
-  unsigned transferred = 0;
+  unsigned transferred = 0,bulkCalls=0;uint32_t spiHz=100000;
+  void setClockHz(uint32_t hz){assert(!transferOpen);spiHz=hz;}
   void begin() {}
   uint32_t now() const { return clock; }
   bool busyHigh() const {
@@ -49,6 +50,7 @@ struct MockIO {
     log.back().payload.push_back(b);
     ++transferred;
   }
+  void dataBlock(const uint8_t*p,size_t n){assert(n&&n<=512);++bulkCalls;for(size_t i=0;i<n;++i)data(p[i]);}
   void endData() {
     assert(transferOpen);
     transferOpen = false;
@@ -63,7 +65,7 @@ static void finish(Panel &p) {
     assert(!p.readyForSleep());
     unsigned before = i.transferred;
     p.tick();
-    assert(i.transferred - before <= Panel::ChunkBytes);
+    assert(i.transferred - before <= p.chunkBytes());
     i.clock += 5;
   }
   assert(!p.busy() && !i.transferOpen);
@@ -547,7 +549,74 @@ static void testsSettingsFamily(){
  puts("PASS Settings family root/subpage/return, equal no-op, ACK identity, age/count/area, privacy/mode/gray/deep/disabled/fault.");
 }
 
+
+static void assertCoverage(const Frame& old,const Frame& target,lab::D67Window bound,const lab::D67WritePlan& plan){
+ assert(plan.count&&plan.count<=lab::D67WritePlan::MaxWindows&&plan.bytes()<=bound.bytes());
+ for(unsigned y=0;y<200;++y)for(unsigned x=0;x<25;++x){
+  if(old[y*25+x]==target[y*25+x])continue;
+  bool covered=false;for(unsigned n=0;n<plan.count;++n){auto w=plan.windows[n];
+   assert(w.x0>=bound.x0&&w.x1<=bound.x1&&w.y0>=bound.y0&&w.y1<=bound.y1);
+   covered|=x>=w.x0&&x<=w.x1&&y>=w.y0&&y<=w.y1;
+  }assert(covered);
+ }
+}
+static void testsTransport(){
+ using Scope=lab::D67ViewScope;const lab::D67View menu{Scope::App,1,0};
+ Panel p;Frame old{},f{},edge{};assert(p.begin());p.partialEnabled(true);
+ assert(!p.fastProfile()&&!p.sparseProfile());
+ assert(p.request(f.data(),false,nullptr,menu));finish(p);
+ auto &io=p.io();assert(io.spiHz==100000&&!io.bulkCalls&&p.lastTrace().burstBytes==128);
+ RamModel model;model.inspect(io);model.check(f);
+ // Two remote reverse-selection regions: single optical window, exact sparse
+ // current-bank prep and full post-sync of both banks, not multiple waveforms.
+ for(unsigned y=10;y<30;++y)for(unsigned x=2;x<9;++x)f[y*25+x]=0xff;
+ for(unsigned y=110;y<130;++y)for(unsigned x=16;x<23;++x)f[y*25+x]=0xff;
+ auto bound=lab::d67DirtyWindow(old.data(),f.data());
+ auto plan=lab::d67SparsePlan(old.data(),f.data(),bound);
+ assertCoverage(old,f,bound,plan);assert(plan.count==2&&plan.bytes()==280&&bound.bytes()==2520);
+ for(bool fast:{false,true}){
+  // Explicit profile change invalidates controller baseline and forces one safe
+  // full target before the next trial partial. Default/fallback distinct.
+  assert(p.configureTransfer(fast,true));assert(!p.controllerRamSynced());
+  io.log.clear();assert(p.request(old.data(),false,nullptr,menu));finish(p);
+  assert(!p.lastTrace().partial&&p.controllerRamSynced());
+  assert(io.spiHz==(fast?400000u:100000u));
+  model.inspect(io);model.check(old);io.log.clear();
+  assert(p.request(f.data(),false,nullptr,menu)&&p.busy());
+  assert(!p.configureTransfer(false,false)); // never change live SPI transaction
+  finish(p);const auto t=p.lastTrace();
+  assert(t.partial&&t.waveform==0xfc&&t.window.bytes()==bound.bytes());
+  assert(t.prewriteWindows==2&&t.prewriteBytes==280&&t.ramBytes==5320);
+  assert(count(io,0x22,0xfc)==1&&count(io,0x22,0x83)==1);
+  assert(count(io,0x24)==3&&count(io,0x26)==1); // two sparse prep, one full 24 sync
+  assert(t.spiHz==(fast?400000u:100000u)&&t.burstBytes==(fast?512:128)&&t.frameMs>0);
+  model.inspect(io);model.check(f);
+ }
+ assert(io.bulkCalls>0);
+ // Fallback and rate switch each rebuild trust, gray always baseline clock.
+ assert(p.configureTransfer(false,false));io.log.clear();
+ assert(p.request(f.data(),false,nullptr,menu));finish(p);
+ assert(!p.lastTrace().partial&&p.lastTrace().spiHz==100000);
+ assert(!p.fastProfile()&&!p.sparseProfile());
+ assert(p.configureTransfer(true,false));p.partialEnabled(false);
+ assert(p.request(f.data(),false,edge.data(),menu));finish(p);
+ assert(p.lastTrace().gray&&p.lastTrace().spiHz==100000&&p.lastTrace().burstBytes==128);
+ // Axis optimization handles horizontally separated boxes as well and
+ // falls back on dense/noisy plans; every changed byte always covered.
+ Frame horizontal{};
+ for(unsigned y=40;y<80;++y){horizontal[y*25+1]=0xaa;horizontal[y*25+22]=0x55;}
+ auto b=lab::d67DirtyWindow(old.data(),horizontal.data());auto h=lab::d67SparsePlan(old.data(),horizontal.data(),b);
+ assertCoverage(old,horizontal,b,h);assert(h.count==2&&h.bytes()==80);
+ uint32_t rng=1;for(unsigned trial=0;trial<150;++trial){
+  Frame random{};for(unsigned i=0;i<random.size();++i){rng=rng*1664525+1013904223u;if((rng&127)<trial)random[i]=uint8_t(rng>>24);}
+  auto w=lab::d67DirtyWindow(old.data(),random.data());
+  if(w.valid)assertCoverage(old,random,w,lab::d67SparsePlan(old.data(),random.data(),w));
+ }
+ puts("PASS SPI rate/bounded bulk trial, sparse RAM prep, single optical activation, full dual-bank recovery, exact random coverage, gray and rollback.");
+}
+
 int main(int argc, char **argv) {
+  testsTransport();
   testsSettingsFamily();
   testsPagePolicy();
   testsWindows(); testsFirstFull(); testsPartial(); testsPeriodicAndOptIn(); testsRetainedBaselineAndPatterns(); testsFaultsAndWrap();

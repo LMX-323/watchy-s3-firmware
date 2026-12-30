@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <initializer_list>
 #include "sensor_i2c.hpp"
+#include "bma_hw_probe.hpp"
 #include "step_estimator.hpp"
 #include "ui/mite_inspired/mite_ui.hpp"
 namespace lab {
@@ -80,6 +81,8 @@ template<class Bus> class BasicStepRuntime {
   for(uint8_t a:{uint8_t(0x18),uint8_t(0x19)}){uint8_t id=0,again=0;if(bus_.read(a,0,&id,1)&&id==0x12&&bus_.read(a,0,&again,1)&&again==0x12){if(found)return false;found=a;}}
   addr_=found;return addr_!=0;
  }
+ // Diagnostic does not change the sensor configuration or this owner's state.
+ bmahwd::Snapshot hardwareProbe(){return bmahwd::inspect(bus_,!awakeRequired()&&!prepared_);}
  uint8_t addr()const{return addr_;}
  bool running()const{return running_;} bool backgroundRunning()const{return running_&&background_;} bool manualVerified()const{return manualVerified_;} bool failed()const{return failed_;} bool unsafe() const{return unsafe_;}
  bool motionStart(){if(motion_)return !unsafe_;if(!prepare())return false;motion_=true;return true;}

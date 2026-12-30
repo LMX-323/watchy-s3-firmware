@@ -75,3 +75,37 @@ bool Ancs::wasSeen(uint32_t uid) const {'''),
     edit('ancs_transport.hpp', [('    bool takeAlert()','    void setPreview(bool enabled){bridge_.setPreview(enabled&&state_==State::Ready);}\n    bool takeAlert()')])
     edit('nimble_ancs.hpp',[('    bool takeAlert()','    void setPreview(bool enabled){session_.setPreview(enabled);}\n    bool takeAlert()')])
     edit('nimble_pairing.hpp',[('    bool takeAlert()','    void setPreview(bool enabled){ancs_.setPreview(enabled&&notifications()!=nullptr);}\n    bool takeAlert()')])
+
+    # Keep compact session-only UID classification in the existing Seen padding.
+    # Never request body by guessing from category or app display name.
+    edit('watchy_bridge.hpp',[
+        ('    bool ready() const { return ready_; }','    bool ready() const { return ready_; }\n    bool busy() const {return queued_!=0||state_!=State::Idle;}'),
+        ('bool valid=false;};','bool valid=false,rejected=false;};'),
+        ('void remember(uint32_t uid);','void remember(uint32_t uid,bool rejected=false);\n    bool rejectedUid(uint32_t uid) const;')
+    ])
+    edit('watchy_bridge.cpp',[
+        ('void Ancs::remember(uint32_t uid){\n    if(wasSeen(uid))return;\n    seen_[seenIndex_].uid=uid;seen_[seenIndex_].valid=true;seenIndex_=(seenIndex_+1)%16;','''bool Ancs::rejectedUid(uint32_t uid) const {
+    for(const auto& s:seen_)if(s.valid&&s.uid==uid)return s.rejected;
+    return false;
+}
+void Ancs::remember(uint32_t uid,bool rejected){
+    for(auto& s:seen_)if(s.valid&&s.uid==uid){s.rejected=rejected;return;}
+    if(!rejected&&find(uid)>=0)return;
+    seen_[seenIndex_].uid=uid;seen_[seenIndex_].valid=true;seen_[seenIndex_].rejected=rejected;seenIndex_=(seenIndex_+1)%16;'''),
+        ('    if(flags&4u)return Result::NoChange;', '    if(rejectedUid(uid))return Result::NoChange; // scoped to this ANCS UID until Removed/session reset\n    if(flags&4u)return Result::NoChange;'),
+        ('if(active_.app==App::Unknown){remember(active_.event.uid);','if(active_.app==App::Unknown){remember(active_.event.uid,true);')
+    ])
+    # Reconnect advertising is deliberately slower (546.25ms), but finite.
+    # Request one conservative connection update only after verified trust.
+    edit('nimble_pairing.hpp',[('    Pairing policy_;','    Pairing policy_;\n    Mode attemptMode_=Mode::Enroll;'),('    void poll();','    void poll();\n    void hostReset(){lostHost();} // memory-only, host reset callback')])
+    edit('nimble_pairing.cpp',[
+        ('    started_=true;return policy_.begin(mode,true,millis());','    started_=true;attemptMode_=mode;return policy_.begin(mode,true,millis());'),
+        ('    // finite window; no BLE_HS_FOREVER and no automatic restart on callbacks','    if(attemptMode_==Mode::Reconnect)p.itvl_min=p.itvl_max=874; // 546.25ms legacy advertising\n    // finite window; no BLE_HS_FOREVER and no automatic restart on callbacks'),
+        ('    return ancs_.attachExisting(conn,d.peer_id_addr,true,true);', '''    if(!ancs_.attachExisting(conn,d.peer_id_addr,true,true))return false;
+    // One best-effort request: 45-60ms, peripheral latency 4, timeout 6s.
+    // iOS may reject or replace it; never loop/reconnect on this result.
+    ble_gap_upd_params p{};p.itvl_min=36;p.itvl_max=48;p.latency=4;p.supervision_timeout=600;
+    p.min_ce_len=0;p.max_ce_len=0;
+    (void)ble_gap_update_params(conn,&p);
+    return true;''')
+    ])
