@@ -111,4 +111,52 @@ def patch_entry(path: Path):
          action(1);
     }
     if(!renderFault&&!panel.fault()&&!panel.busy()&&dirty&&esp_timer_get_time()>=nextDraw){''')
+    # Volatile display transport trials, enabled only from a connected USB
+    # host at a healthy acknowledged idle frame. Explicit rollback on USB loss.
+    edit('bool pendingPartial=false,partialRequested=false;',
+         'bool pendingPartial=false,partialRequested=false;\nbool speedRevertPending=false;')
+    edit('void commandLine(const char* b){', '''void commandLine(const char* b){
+  if(!strcmp(b,"D67 SPI 100")||!strcmp(b,"D67 SPI 400")||
+     !strcmp(b,"D67 SPARSE ON")||!strcmp(b,"D67 SPARSE OFF")){
+    if(!sleep.usbConnected()||speedRevertPending||!enabled||renderFault||panel.fault()||
+       panel.busy()||dirty||pendingPartial||!drawnRevision||completedRevision!=drawnRevision){
+      Serial.println("D67 PROFILE REJECTED: connect USB and wait for healthy ACK");return;
+    }
+    const bool fast=!strcmp(b,"D67 SPI 400")?true:!strcmp(b,"D67 SPI 100")?false:panel.fastProfile();
+    const bool sparse=!strcmp(b,"D67 SPARSE ON")?true:!strcmp(b,"D67 SPARSE OFF")?false:panel.sparseProfile();
+    if((fast!=panel.fastProfile()||sparse!=panel.sparseProfile())&&panel.configureTransfer(fast,sparse)){
+      settingsConfirm.cancel();dirty=forceFull=true;
+    }
+    Serial.printf("D67 PROFILE OK requested_hz=%lu sparse=%u volatile_usb_only=1\\n",
+                  (unsigned long)(fast?400000:100000),unsigned(sparse));return;
+  }''')
+    edit('  action(sleep.pollKeys());', '''  const uint8_t physicalMask=sleep.pollKeys();
+  if(physicalMask&&sleep.usbConnected())
+    Serial.printf("D67 physical_key mask=%u t_ms=%lu\\n",unsigned(physicalMask),(unsigned long)millis());
+  action(physicalMask);
+  if((panel.fastProfile()||panel.sparseProfile())&&!sleep.usbConnected())speedRevertPending=true;''')
+    # A request already in flight retains its original clock until safe ACK,
+    # then the next frame rebuilds both banks at the safe baseline.
+    edit('    if(!panel.busy()&&pendingPartial){', '''    if(speedRevertPending&&!panel.busy()&&!panel.fault()&&!renderFault){
+      if(panel.configureTransfer(false,false)){
+        speedRevertPending=false;settingsConfirm.cancel();dirty=forceFull=true;
+        Serial.println("D67 PROFILE USB lost: baseline 100k single window");
+      }
+    }
+    if(!panel.busy()&&pendingPartial){''')
+    edit('D67 ACK unchanged scope=%u view=%u subpage=%u family=%u\\n",unsigned(v.scope),unsigned(v.page),unsigned(v.subpage),unsigned(v.family));',
+         'D67 ACK unchanged scope=%u view=%u subpage=%u family=%u ack_t_ms=%lu\\n",unsigned(v.scope),unsigned(v.page),unsigned(v.subpage),unsigned(v.family),(unsigned long)millis());')
+    # Synchronous no-op frames have no BUSY to throttle and should not create
+    # a 150ms extra gate. Actual BUSY frames still coalesce current focus.
+    edit('nextDraw=esp_timer_get_time()+150000; // brief input coalescing, not a frame-rate target',
+         'nextDraw=esp_timer_get_time()+(wasBusy?150000:0); // no extra wait after unchanged ACK')
+    edit('delay(5); // while awake; actual timer/EXT1 wakes are handled by SleepRuntime',
+         'delay(panel.fastProfile()&&panel.streaming()&&panel.lastTrace().spiHz==400000?1:5); // faster USB trial only while transferring, never while waiting physical BUSY')
+    edit('  if(t.gray)Serial.printf', '''  Serial.printf("D67 transport spi_hz=%lu burst_bytes=%u prewrite_windows=%u prewrite_bytes=%lu frame_ms=%lu ack_t_ms=%lu\\n",
+    (unsigned long)t.spiHz,unsigned(t.burstBytes),unsigned(t.prewriteWindows),
+    (unsigned long)t.prewriteBytes,(unsigned long)t.frameMs,(unsigned long)t.ackAtMs);
+  if(t.gray)Serial.printf''')
+    edit('  sleep.status();','''  Serial.printf("D67 profile requested_hz=%lu sparse=%u usb_revert_pending=%u\\n",
+    (unsigned long)(panel.fastProfile()?400000:100000),unsigned(panel.sparseProfile()),unsigned(speedRevertPending));
+  sleep.status();''')
     path.write_text(text)

@@ -47,6 +47,58 @@ inline D67Window d67DirtyWindow(const uint8_t *a, const uint8_t *b) {
   return w;
 }
 
+// Plan sparse RAM *prewrites*, not multiple optical refreshes. The update
+// uses the original minimal bounding window once; both banks are resynced
+// across that whole window afterwards, preserving existing C1 semantics.
+struct D67WritePlan {
+  static constexpr unsigned MaxWindows=8;
+  D67Window windows[MaxWindows]{};
+  unsigned count=0;
+  size_t bytes()const{size_t n=0;for(unsigned i=0;i<count;++i)n+=windows[i].bytes();return n;}
+  bool append(D67Window w){if(count>=MaxWindows)return false;windows[count++]=w;return true;}
+};
+inline D67Window d67Union(D67Window a,D67Window b){
+ return {a.x0<b.x0?a.x0:b.x0,a.x1>b.x1?a.x1:b.x1,
+         a.y0<b.y0?a.y0:b.y0,a.y1>b.y1?a.y1:b.y1,true};
+}
+inline D67WritePlan d67SingleWindow(D67Window w){
+ D67WritePlan plan{};if(w.valid)plan.append(w);return plan;
+}
+// Count command/address bytes and CS overhead conservatively; split only
+// when the aggregate RAM traffic benefit clearly exceeds extra commands.
+inline D67WritePlan d67AxisPlan(const uint8_t*a,const uint8_t*b,D67Window bound,bool rows){
+ constexpr size_t overhead=24;
+ D67WritePlan plan{};D67Window segment{0,0,0,0,false};
+ const unsigned from=rows?bound.y0:bound.x0,to=rows?bound.y1:bound.x1;
+ const unsigned orthFrom=rows?bound.x0:bound.y0,orthTo=rows?bound.x1:bound.y1;
+ for(unsigned n=from;n<=to;++n){
+  D67Window line{0,0,0,0,false};
+  for(unsigned o=orthFrom;o<=orthTo;++o){
+   const unsigned x=rows?o:n,y=rows?n:o,idx=y*D67Stride+x;
+   if(a[idx]==b[idx])continue;
+   const D67Window pixel{uint8_t(x),uint8_t(x),uint8_t(y),uint8_t(y),true};
+   line=line.valid?d67Union(line,pixel):pixel;
+  }
+  if(!line.valid)continue;
+  if(!segment.valid){segment=line;continue;}
+  const auto combined=d67Union(segment,line);
+  if(combined.bytes()<=segment.bytes()+line.bytes()+overhead)segment=combined;
+  else {if(!plan.append(segment))return d67SingleWindow(bound);segment=line;}
+ }
+ if(segment.valid&&!plan.append(segment))return d67SingleWindow(bound);
+ return plan.count?plan:d67SingleWindow(bound);
+}
+inline D67WritePlan d67SparsePlan(const uint8_t*a,const uint8_t*b,D67Window bound){
+ if(!bound.valid)return {};
+ constexpr size_t overhead=24;
+ auto best=d67SingleWindow(bound);
+ for(bool rows:{true,false}){
+  const auto candidate=d67AxisPlan(a,b,bound,rows);
+  if(candidate.bytes()+candidate.count*overhead<best.bytes()+best.count*overhead)best=candidate;
+ }
+ return best;
+}
+
 // Renderer uses 1=black; SSD1681 wire uses 0=black, both RAM banks inverted.
 inline uint32_t d67Crc32(const uint8_t *frame, bool wire=false) {
   uint32_t crc=0xffffffffu;
@@ -92,7 +144,8 @@ struct D67Trace {
   uint32_t oldCrc=0, newCrc=0, oldWireCrc=0, newWireCrc=0;
   uint32_t whiteToBlack=0, blackToWhite=0;
   uint32_t refreshRiseMs=0, refreshHighMs=0, powerOffRiseMs=0, powerOffHighMs=0;
-  uint32_t ramBytes=0;
+  uint32_t ramBytes=0,spiHz=100000,frameMs=0,ackAtMs=0,prewriteBytes=0;
+  uint16_t burstBytes=128;uint8_t prewriteWindows=0;
 };
 inline void d67InkTransitions(const uint8_t *oldFrame,const uint8_t *newFrame,D67Trace &t) {
   for(size_t i=0;i<D67FrameBytes;++i) {
@@ -121,11 +174,29 @@ inline bool d67TestPattern(uint8_t *frame,uint8_t pattern) {
 
 // IO contract: void begin(), uint32_t now(), bool busyHigh(), void reset(bool),
 // void command(uint8_t, std::initializer_list<uint8_t>), void startData(uint8_t),
-// void data(uint8_t), void endData(). Only this driver owns SPI during busy().
+// void data(uint8_t), void dataBlock(const uint8_t*,size_t), void setClockHz(uint32_t),
+// void endData(). Only this driver owns SPI during busy().
 template<class IO, bool CanGray = true> class BasicD67Panel {
  public:
   // At confirmed 100 kHz SPI, <= 128 data bytes per tick is ~10.24 ms wire time.
   static constexpr unsigned ChunkBytes = 128;
+  static constexpr unsigned FastChunkBytes = 512;
+  static constexpr uint32_t BaselineHz = 100000, ExperimentalHz = 400000;
+  // Volatile, explicit A/B experiment; reverting forces a known full baseline.
+  bool configureTransfer(bool fast,bool sparse){
+    if(!initialized_||busy()||fault())return false;
+    if(fastProfile_!=fast||sparseProfile_!=sparse){
+      fastProfile_=fast;sparseProfile_=sparse;forceFullNext_=true;ramSynced_=false;
+    }
+    return true;
+  }
+  bool fastProfile()const{return fastProfile_;}
+  bool sparseProfile()const{return sparseProfile_;}
+  unsigned chunkBytes()const{return fastTransaction_?FastChunkBytes:ChunkBytes;}
+  bool streaming()const{
+    return phase_==Phase::WriteLut||phase_==Phase::WriteOld||phase_==Phase::WriteNew||
+           phase_==Phase::SyncOld||phase_==Phase::SyncNew;
+  }
   static constexpr unsigned MaxPartials = 5;
   static constexpr uint32_t MaxPartialAgeMs = 300000;
   static constexpr size_t MaxDirtyBytes = D67FrameBytes / 2;
@@ -189,6 +260,17 @@ template<class IO, bool CanGray = true> class BasicD67Panel {
     trace_=D67Trace{};
     trace_.partial=partial_; trace_.reason=reason; trace_.window=window_; trace_.dirty=changed;
     trace_.gray=gray; trace_.view=view;
+    // Gray never adopts an unverified SPI rate. All physical transactions
+    // still use the same command, polarity, activation and BUSY sequence.
+    fastTransaction_=fastProfile_&&!gray;
+    io_.setClockHz(fastTransaction_?ExperimentalHz:BaselineHz);
+    trace_.spiHz=fastTransaction_?ExperimentalHz:BaselineHz;trace_.burstBytes=chunkBytes();
+    requestedAt_=now;
+    if(partial_){
+      prewrite_=sparseProfile_?d67SparsePlan(displayed_,pixels,window_):d67SingleWindow(window_);
+      preIndex_=0;trace_.prewriteWindows=uint8_t(prewrite_.count);
+      trace_.prewriteBytes=uint32_t(prewrite_.bytes());
+    }
     trace_.waveform=uint8_t(gray?0xc7:partial_?0xfc:0xf7);
     trace_.oldKnown=baseline_; trace_.retainedRam=ramSynced_;
     trace_.newCrc=d67Crc32(pixels); trace_.newWireCrc=d67Crc32(pixels,true);
@@ -208,7 +290,7 @@ template<class IO, bool CanGray = true> class BasicD67Panel {
       if(io_.busyHigh()) { fail("partial-entry-busy"); return false; }
       // Previous/current planes both held the last ACK frame. Only the dirty
       // bytes of current RAM are changed before activation.
-      startWrite(0x24,window_);
+      startWrite(0x24,prewrite_.windows[0]);
       phase_=Phase::WriteNew;
     } else {
       io_.reset(false);
@@ -272,7 +354,7 @@ template<class IO, bool CanGray = true> class BasicD67Panel {
         return;
       case Phase::WriteLut:
         if (CanGray) {
-          for (unsigned i=0; i<ChunkBytes && offset_<sizeof D67GrayLut; ++i)
+          for (unsigned i=0; i<chunkBytes() && offset_<sizeof D67GrayLut; ++i)
             io_.data(D67GrayLut[offset_++]);
           if (offset_==sizeof D67GrayLut) {
             io_.endData(); writing_=false;
@@ -289,7 +371,10 @@ template<class IO, bool CanGray = true> class BasicD67Panel {
         return;
       case Phase::WriteNew:
         // Inverted (0x24,0x26) bits: 00 black, 10 dark, 01 light, 11 white.
-        if (writeChunk(CanGray && trace_.gray ? pendingLow_ : pending_)) advance(Phase::StartUpdate, now);
+        if (writeChunk(CanGray && trace_.gray ? pendingLow_ : pending_)) {
+          if(partial_&&++preIndex_<prewrite_.count)startWrite(0x24,prewrite_.windows[preIndex_]);
+          else advance(Phase::StartUpdate, now);
+        }
         return;
       case Phase::StartUpdate:
         if (io_.busyHigh()) { fail("update-busy"); return; }
@@ -403,6 +488,8 @@ template<class IO, bool CanGray = true> class BasicD67Panel {
   bool initialized_ = false, baseline_ = false, hibernateIssued_ = false;
   bool allowPartial_ = false, partial_ = false, forceFullNext_ = false, writing_ = false;
   bool experiment_=false, ramSynced_=false;
+  bool fastProfile_=false,sparseProfile_=false,fastTransaction_=false;
+  D67WritePlan prewrite_{};unsigned preIndex_=0;uint32_t requestedAt_=0;
   bool displayedGray_=false;
   D67View displayedView_{D67ViewScope::Legacy,0,0};
   uint8_t pendingLow_[CanGray ? D67FrameBytes : 1]{};
@@ -436,6 +523,7 @@ template<class IO, bool CanGray = true> class BasicD67Panel {
     if(partial_) {++partialCount_; ++sinceFull_;}
     else {++fullCount_; sinceFull_=0; lastFull_=now;}
     trace_.partialSinceFull=sinceFull_;
+    trace_.frameMs=elapsed(now,requestedAt_);trace_.ackAtMs=now;
     trace_.acknowledged=true;
     ramSynced_=experiment_ && !hibernateIssued_;
     phase_=Phase::Idle;
@@ -458,9 +546,18 @@ template<class IO, bool CanGray = true> class BasicD67Panel {
   bool writeChunk(const uint8_t *frame) {
     const size_t width=size_t(writeWindow_.x1)-writeWindow_.x0+1;
     const size_t total=writeWindow_.bytes();
-    size_t end=offset_+ChunkBytes;
+    size_t end=offset_+chunkBytes();
     if(end>total) end=total;
-    while(offset_<end) {
+    if(fastTransaction_){
+      // One bounded bulk transfer keeps the legacy inverted byte order and CS
+      // transaction lifetime but removes per-byte Arduino SPI call overhead.
+      uint8_t block[FastChunkBytes];size_t n=0;
+      while(offset_<end){
+        const size_t i=(size_t(writeWindow_.y0)+offset_/width)*D67Stride+writeWindow_.x0+offset_%width;
+        block[n++]=uint8_t(~frame[i]);++offset_;
+      }
+      io_.dataBlock(block,n);trace_.ramBytes+=uint32_t(n);
+    }else while(offset_<end) {
       size_t i=(size_t(writeWindow_.y0)+offset_/width)*D67Stride+writeWindow_.x0+offset_%width;
       io_.data(uint8_t(~frame[i])); ++offset_; ++trace_.ramBytes;
     }
@@ -477,7 +574,9 @@ template<class IO, bool CanGray = true> class BasicD67Panel {
 #include <SPI.h>
 namespace lab {
 class D67ArduinoIO {
+  uint32_t clockHz_=100000;
  public:
+  void setClockHz(uint32_t hz){clockHz_=hz==400000?400000:100000;}
   static constexpr int Cs = 33, Dc = 34, Rst = 35, Busy = 36;
   void begin() {
     pinMode(Busy, INPUT);
@@ -492,7 +591,7 @@ class D67ArduinoIO {
   bool busyHigh() const { return digitalRead(Busy) == HIGH; }
   void reset(bool high) { digitalWrite(Rst, high ? HIGH : LOW); }
   void command(uint8_t cmd, std::initializer_list<uint8_t> bytes) {
-    SPI.beginTransaction(SPISettings(100000, MSBFIRST, SPI_MODE0));
+    SPI.beginTransaction(SPISettings(clockHz_, MSBFIRST, SPI_MODE0));
     digitalWrite(Dc, LOW);
     digitalWrite(Cs, LOW);
     SPI.transfer(cmd);
@@ -501,7 +600,7 @@ class D67ArduinoIO {
     endData();
   }
   void startData(uint8_t cmd) {
-    SPI.beginTransaction(SPISettings(100000, MSBFIRST, SPI_MODE0));
+    SPI.beginTransaction(SPISettings(clockHz_, MSBFIRST, SPI_MODE0));
     digitalWrite(Dc, LOW);
     digitalWrite(Cs, LOW);
     SPI.transfer(cmd);
@@ -511,6 +610,7 @@ class D67ArduinoIO {
     // Keep CS low and own transaction through successive bounded chunks.
   }
   void data(uint8_t byte) { SPI.transfer(byte); }
+  void dataBlock(const uint8_t* p,size_t n){SPI.writeBytes(p,uint32_t(n));}
   void endData() {
     digitalWrite(Cs, HIGH);
     SPI.endTransaction();

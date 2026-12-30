@@ -1,0 +1,19 @@
+Base 49f67662c6f45818358220f45c1cb625ff790f73
+PASS BMA HW inspect: read-only bus (no write API), idle/ID ambiguity, exact initialized state gate, raw little-endian non-credit, change/reset/read-fault rejection, bounded read count
+periodic 20s replay 36 steps
+PASS clocked 25Hz DRDY all 8 phases: 148-151/150 observations in six seconds; long-gap counted, no duplicate or phantom step
+PASS explicit RTC background modes, interval/continuous, bounded burst, untrusted reset, no background self-authorization
+PASS BMA422 ID-only gate, data ready, zero/unknown, cadence, shared motion, journal, cross-day, bounded stop, warm recovery and fault latch
+walk30 30
+irreg30 28
+weak30 15
+slow30 22
+fast30 29
+short4 0
+short6 0
+short8 8
+short12 12
+DROP every5th 30 GAP 320ms 29
+PASS deterministic synthetic gait/short-walk/office/static/dropped-frame checks; weak/short limitations remain
+PASS BMA hardware probe USB/owner/schedule guards, raw count never credited, no automatic invocation
+PASS staged single motion bus, stable USB PPG gate, scheduler order/lease, weather deferral, stop and restart/deep guards, existing wake owner and linker flags

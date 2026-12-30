@@ -4,6 +4,7 @@
 #include <new>
 #include "portable/firmware_core.hpp"
 #include "nimble_pairing.hpp"
+#include "ble_reconnect.hpp"
 extern "C" {
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
@@ -83,6 +84,10 @@ struct BleView {
   uint8_t phase=0,count=0;bool overflow=false;
   watchy::Notification notes[watchy::NotificationCapacity]{};
 };
+static_assert(sizeof(watchy_bridge::Ancs)<=2700,"expanded 8-entry ANCS memory budget");
+static_assert(sizeof(watchy_bridge::Note)<=248,"notification record budget");
+static_assert(sizeof(watchy_bridge::TaskInbox)<256,"existing agent inbox budget");
+static_assert(sizeof(BleView)<=2304,"BLE snapshot queue/stack budget");
 class BleRuntime {
   enum class CommandKind:uint8_t {Start,Cancel,Accept,Reject,Forget};
   struct Command {CommandKind kind;uint32_t token;};
@@ -90,7 +95,7 @@ class BleRuntime {
   alignas(NimblePairing) static inline uint8_t memory[sizeof(NimblePairing)]{};
   static inline struct ble_npl_callout ticker{};
   static inline QueueHandle_t requests=nullptr,views=nullptr;
-  static inline std::atomic<bool> ran=false,sync=false,hostLost=false,quiescent=false;
+  static inline std::atomic<bool> ran=false,sync=false,hostLost=false,quiescent=false,hostIdle=false;
   bool started=false,unsafe=false,wanted=false;
   uint32_t startedAt=0;
   BleView view_{};
@@ -98,31 +103,51 @@ class BleRuntime {
   static inline uint32_t serial=0,appliedPreview=0;
   // UI owns the requested generation; host owns transport and publishes the applied generation.
   // Every toggle invalidates the preceding content, including an off/on within one host tick.
+  static inline BleStopLatch stopRequest{}; // out-of-band, cannot be dropped by a full command queue
   static inline std::atomic<uint32_t> previewRequest{1}; // user permits local preview by default, only after authentication
   static inline bool hostReady=false;
+  static inline BleReconnect reconnect{};
+  static inline uint32_t lastBoxSerial=0;
+  static inline bool havePublished=false;
   static inline BleView hostScratch{};
   static void clearText(BleView& v){for(auto& n:v.notes)memset(n.text,0,sizeof n.text);}
   static void clearStateText(watchy::State& state){for(auto& n:state.notifications)memset(n.text,0,sizeof n.text);}
   void invalidatePreview(){previewRequest.fetch_add(2u);clearText(view_);}
   static uint8_t phase(PairingState s){return static_cast<uint8_t>(s);}
   static void publish(){
-    auto& v=hostScratch;v={};v.enabled=hostWanted;v.serial=++serial;v.previewGeneration=appliedPreview;
-    if(pairing&&!hostLost.load()){
-      auto& p=pairing->policy();v.phase=phase(p.state());v.trusted=p.trusted().valid();
-      auto ch=p.challenge();v.challenge=ch.visible;v.token=ch.token;v.number=ch.number;
-      if(hostWanted){if(auto*s=pairing->notifications()){
-        v.ready=true;auto& box=s->inbox();v.overflow=box.truncated()&&box.count()>=watchy::NotificationCapacity;
-        for(size_t i=0;i<watchy::NotificationCapacity&&i<box.count();++i){watchy_bridge::Note n{};if(!box.get(i,n))continue;
-          auto& o=v.notes[v.count++];o.uid=n.uid;o.timestamp=n.unixSeconds;
-          o.app=n.app==watchy_bridge::App::WeChat?watchy::NotificationApp::WeChat:
-            n.app==watchy_bridge::App::QQ?watchy::NotificationApp::QQ:watchy::NotificationApp::ChatGPT;
-          if((appliedPreview&1u)&&previewRequest.load()==appliedPreview)memcpy(o.text,n.text,sizeof o.text);
-        }
-      }}
-    }else v.fault=true;
-    xQueueOverwrite(views,&v);
+    const auto* box=(pairing&&!hostLost.load()&&hostWanted&&pairing->notifications())?
+      &pairing->notifications()->inbox():nullptr;
+    const bool fault=!pairing||hostLost.load();
+    const auto p=fault?PairingState::Off:pairing->policy().state();
+    const bool trusted=!fault&&pairing->policy().trusted().valid();
+    const auto ch=fault?watchy_pairing::Challenge{}:pairing->policy().challenge();
+    const uint32_t boxSerial=box?box->changeSerial():0;
+    const auto& old=hostScratch;
+    // The host only copies notification payloads when an actual observation
+    // changes, replacing the previous 10Hz full-cache queue overwrite.
+    if(havePublished&&old.enabled==hostWanted&&old.fault==fault&&old.ready==(box!=nullptr)&&
+       old.phase==phase(p)&&old.trusted==trusted&&old.challenge==ch.visible&&old.token==ch.token&&
+       old.number==ch.number&&old.previewGeneration==appliedPreview&&lastBoxSerial==boxSerial)return;
+    auto& v=hostScratch;std::memset(static_cast<void*>(&v),0,sizeof v);v.enabled=hostWanted;v.serial=++serial;v.previewGeneration=appliedPreview;
+    v.fault=fault;v.phase=phase(p);v.trusted=trusted;v.challenge=ch.visible;v.token=ch.token;v.number=ch.number;
+    if(box){
+      v.ready=true;v.overflow=box->truncated()&&box->count()>=watchy::NotificationCapacity;
+      for(size_t i=0;i<watchy::NotificationCapacity&&i<box->count();++i){watchy_bridge::Note n{};if(!box->get(i,n))continue;
+        auto& o=v.notes[v.count++];o.uid=n.uid;o.timestamp=n.unixSeconds;
+        o.app=n.app==watchy_bridge::App::WeChat?watchy::NotificationApp::WeChat:
+          n.app==watchy_bridge::App::QQ?watchy::NotificationApp::QQ:watchy::NotificationApp::ChatGPT;
+        if((appliedPreview&1u)&&previewRequest.load()==appliedPreview)memcpy(o.text,n.text,sizeof o.text);
+      }
+    }
+    lastBoxSerial=boxSerial;havePublished=true;xQueueOverwrite(views,&v);
   }
-  static void resetCb(int){hostLost=true;sync=false;hostWanted=false;beginPending=false;publish();}
+  static void resetCb(int){
+    hostIdle=false;hostLost=true;sync=false;hostWanted=false;beginPending=false;reconnect.reset();
+    // Callback executes on the host task. No GAP calls after reset; scrub
+    // transport and volatile security slots while the controller is untrusted.
+    if(pairing)pairing->hostReset();
+    BleRamStore::clear();publish();
+  }
   static void onSync(){
     if(hostLost.load())return;
     if(ble_hs_util_ensure_addr(0)!=0){hostLost=true;publish();return;}
@@ -130,11 +155,17 @@ class BleRuntime {
   }
   static void onTick(struct ble_npl_event*){
     if(!hostLost.load()&&sync.load()){
+      const uint8_t requestedStop=stopRequest.take();
+      if(requestedStop){
+        hostWanted=false;beginPending=false;reconnect.reset();
+        if(requestedStop&2u)pairing->revoke(true);else pairing->cancel();
+      }
       Command c;while(xQueueReceive(requests,&c,0)==pdTRUE){
+        if(requestedStop)continue; // stale accept/start cannot overtake stop
         switch(c.kind){
-          case CommandKind::Start:hostWanted=true;beginPending=true;break;
-          case CommandKind::Cancel:hostWanted=false;beginPending=false;pairing->cancel();break;
-          case CommandKind::Forget:hostWanted=false;beginPending=false;pairing->revoke(true);break;
+          case CommandKind::Start:hostWanted=true;beginPending=true;reconnect.reset();break;
+          case CommandKind::Cancel:hostWanted=false;beginPending=false;reconnect.reset();pairing->cancel();break;
+          case CommandKind::Forget:hostWanted=false;beginPending=false;reconnect.reset();pairing->revoke(true);break;
           case CommandKind::Accept:pairing->answerLocal(c.token,true,true);break;
           case CommandKind::Reject:pairing->answerLocal(c.token,false,true);break;
         }
@@ -147,17 +178,33 @@ class BleRuntime {
         if(ready&&(requestedPreview&1u))pairing->setPreview(true);
       }
       pairing->poll();
-      if(beginPending&&(pairing->policy().state()==PairingState::Off||pairing->policy().state()==PairingState::Cooldown)){
+      if(beginPending&&!stopRequest.pending()&&(pairing->policy().state()==PairingState::Off||pairing->policy().state()==PairingState::Cooldown)){
         bool known=pairing->policy().trusted().valid();
-        if(pairing->begin(known?Mode::Reconnect:Mode::Enroll,true))beginPending=false;
-        else if(pairing->policy().state()==PairingState::Off){beginPending=false;hostWanted=false;}
+        // Initial attempt is physically authorized once, not an automatic
+        // enrollment loop if advertising or pairing fails.
+        beginPending=false;
+        if(!pairing->begin(known?Mode::Reconnect:Mode::Enroll,true))hostWanted=false;
       }
       const auto s=pairing->policy().state();
-      if(!beginPending&&(s==PairingState::Off||s==PairingState::Cooldown))hostWanted=false;
+      if(!beginPending&&hostWanted&&!stopRequest.pending()){
+        const bool settled=s==PairingState::Off&&pairing->safeToStop()&&!ble_gap_adv_active();
+        auto action=reconnect.observe(millis(),true,pairing->policy().trusted().valid(),pairing->notifications()!=nullptr,settled);
+        if(action==BleReconnect::Action::Attempt){
+          // A trusted RAM bond only. GAP still requires strong encryption,
+          // exact identity, and Reject on any attempted re-pair challenge.
+          (void)pairing->begin(Mode::Reconnect,true);
+        }else if(action==BleReconnect::Action::Stop)hostWanted=false;
+      }
       quiescent=!hostWanted&&!beginPending&&!ble_gap_adv_active()&&pairing->safeToStop();
     }
     publish();
-    ble_npl_callout_reset(&ticker,ble_npl_time_ms_to_ticks32(100));
+    // BLE callbacks continue on the NimBLE task; reduce idle CPU polling
+    // only when ANCS is authenticated Ready and has no queued/in-flight work.
+    const auto* inbox=(pairing&&!hostLost.load()&&hostWanted&&pairing->notifications())?
+      &pairing->notifications()->inbox():nullptr;
+    hostIdle=inbox&&!inbox->busy();
+    const uint32_t delayMs=hostIdle.load()?250u:100u;
+    ble_npl_callout_reset(&ticker,ble_npl_time_ms_to_ticks32(delayMs));
   }
   static void hostTask(void*){
     ble_npl_callout_init(&ticker,nimble_port_get_dflt_eventq(),onTick,nullptr);
@@ -172,6 +219,7 @@ public:
   const BleView& view()const{return view_;}
   bool awakeRequired()const{return started||unsafe;}
   bool requested()const{return wanted;}
+  bool idlePoll()const{return started&&wanted&&!unsafe&&view_.ready&&hostIdle.load();}
   bool previewPreferred()const{return (previewRequest.load()&1u)!=0;}
   bool previewEnabled()const{return previewPreferred()&&wanted&&view_.ready&&!unsafe;}
   bool setPreview(bool enabled,watchy::State& state){
@@ -186,7 +234,7 @@ public:
     if(unsafe||started)return false;
     if(!requests)requests=xQueueCreate(8,sizeof(Command));if(!views)views=xQueueCreate(1,sizeof(BleView));
     if(!requests||!views)return false;
-    xQueueReset(requests);xQueueReset(views);view_={};invalidatePreview();appliedPreview=previewRequest.load();hostReady=false;hostLost=false;sync=false;quiescent=false;
+    xQueueReset(requests);xQueueReset(views);stopRequest.clear();view_={};hostScratch={};havePublished=false;lastBoxSerial=0;reconnect.reset();invalidatePreview();appliedPreview=previewRequest.load();hostReady=false;hostLost=false;sync=false;quiescent=false;hostIdle=false;
     // If initialization fails, never assume the controller is stopped; remain awake until reboot.
     if(nimble_port_init()!=ESP_OK){unsafe=true;view_.fault=true;return false;}
     started=true;BleRamStore::clear();pairing=new(memory) NimblePairing();
@@ -200,12 +248,14 @@ public:
   void stop(bool forget=false){
     invalidatePreview();wanted=false;view_.enabled=false;view_.ready=false;view_.challenge=false;view_.count=0;
     memset(view_.notes,0,sizeof(view_.notes));
-    if(started&&!post(forget?CommandKind::Forget:CommandKind::Cancel))unsafe=true;
+    if(started)stopRequest.request(forget);
   }
   bool tick(watchy::State& state){
-    BleView v{};bool changed=false;
+    bool changed=false;
     if(started&&!sync.load()&&uint32_t(millis()-startedAt)>45000u){unsafe=true;wanted=false;view_.fault=true;}
-    if(started&&xQueueReceive(views,&v,0)==pdTRUE){
+    if(started&&uxQueueMessagesWaiting(views)){
+      BleView v;
+      if(xQueueReceive(views,&v,0)==pdTRUE){
       // Only the app task ever accesses the UI State.
       if(!wanted){v.enabled=v.ready=v.challenge=false;v.count=0;memset(v.notes,0,sizeof(v.notes));}
       if((!v.ready||v.fault)&&view_.ready)invalidatePreview();
@@ -216,6 +266,7 @@ public:
       view_=v;
       if(!view_.enabled)wanted=false;
       if(view_.fault){wanted=false;unsafe=true;}
+      }
     }
     if(started&&!unsafe&&!wanted&&quiescent.load()){
       // Stop only after finite advertisement ended and GAP connection drained; no BLE
@@ -230,8 +281,10 @@ public:
 
     if(state.bleConnected!=connected||state.bleDesired!=wanted||state.notificationCount!=(connected?view_.count:0)||state.notificationOverflow!=(connected&&view_.overflow))changed=true;
     state.bleConnected=connected;state.bleDesired=wanted;state.notificationCount=connected?view_.count:0;state.notificationOverflow=connected&&view_.overflow;
-    memset(state.notifications,0,sizeof(state.notifications));
-    if(connected)memcpy(state.notifications,view_.notes,sizeof(state.notifications));
+    if(changed){
+      memset(state.notifications,0,sizeof(state.notifications));
+      if(connected)memcpy(state.notifications,view_.notes,sizeof(state.notifications));
+    }
     return changed;
   }
 };

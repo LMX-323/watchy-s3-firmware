@@ -35,4 +35,17 @@ assert sleep.count('esp_sleep_enable_timer_wakeup(')==1
 assert sleep.count('esp_sleep_enable_ext1_wakeup_io(')==1
 assert sleep.count('esp_deep_sleep_try_to_start()')==1
 assert (root/'link_flags.txt').read_bytes()==(root/'wifi_link_flags.txt').read_bytes()
+# Hardware observation is a one-shot USB command only. No boot or minute
+# task uses this path; no count is authorized by the raw register word.
+hstart=once('if(!strcmp(b,"STEP HW PROBE"))')
+hend=once('if(!strcmp(b,"STEP PROBE"))')
+hw=s[hstart:hend]
+assert 'boardOK()' in hw and 'sleep.usbConnected()' in hw and 'stepSafe()' in hw
+assert 'stepSchedule.enabled()' in hw and 'stepRuntime.awakeRequired()' in hw
+assert once('stepRuntime.hardwareProbe()')>hstart and s.index('stepRuntime.hardwareProbe()')<hend
+assert 'count_valid=0' in hw and 'unverified_not_credited=1' in hw
+assert 'stepRuntime.start(' not in hw and 'stepConfigure(' not in hw
+assert 'bus.write(' not in (root/'Zhiyu/bma_hw_probe.hpp').read_text()
+print('PASS BMA hardware probe USB/owner/schedule guards, raw count never credited, no automatic invocation')
+
 print('PASS staged single motion bus, stable USB PPG gate, scheduler order/lease, weather deferral, stop and restart/deep guards, existing wake owner and linker flags')

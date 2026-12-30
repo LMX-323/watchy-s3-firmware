@@ -23,13 +23,25 @@ const uint64_t day=1798600000ULL;
 static void tick(FakeBus& b,BasicStepRuntime<FakeBus>& s,unsigned n,bool walk=false){for(unsigned i=0;i<n;++i){mockMs+=40;b.z=walk?int16_t(1000+260*sin(6.283185307*(i%14)/14.0)):1000;s.tick(day,mockMs);}}
 int main(){
  FakeBus b;lab::StepPowerJournal power{};BasicStepRuntime<FakeBus> r(b,&power);
- assert(!r.known()&&!r.awakeRequired()&&!b.writes);assert(r.probe()&&r.addr()==0x18&&!b.writes);
+ assert(!r.known()&&!r.awakeRequired()&&!b.writes);
+ // Real owner: read-only diagnostic cannot validate or add a software step.
+ {const auto h=r.hardwareProbe();assert(h.state==lab::bmahwd::State::Uninitialized&&h.snapshotObserved&&!h.rawObserved&&!r.known()&&r.count()==0&&!b.writes&&!power.magic);}
+ b.reg[0x2a]=1;b.reg[0x1e]=55;
+ {const auto h=r.hardwareProbe();assert(h.rawObserved&&h.rawSecond==55&&!r.known()&&r.count()==0&&!b.writes&&!power.magic);}
+ assert(r.probe()&&r.addr()==0x18&&!b.writes);
  assert(!r.start(0)&&!b.writes);assert(r.start(day)&&power.magic&&r.running());
+ {const auto before=b.reads;assert(r.hardwareProbe().state==lab::bmahwd::State::Busy&&b.reads==before);}
+
  tick(b,r,50);assert(!r.known());tick(b,r,40);assert(r.known()&&r.count()==0&&r.view().partialOnly);
  tick(b,r,500,true);assert(r.count()>20&&r.count()<40);printf("periodic 20s replay %u steps\n",r.count());
  // Health and pedometer own independent leases; one cannot stop the other.
  assert(r.motionStart());int16_t x,y,z;uint32_t at;assert(r.motionRead(x,y,z,at));assert(at==mockMs);
- const auto writes=b.writes;assert(r.stop()&&r.awakeRequired()&&b.writes==writes);assert(r.motionStop()&&!r.awakeRequired());assert(!power.magic&&b.reg[0x40]==0xa8&&b.reg[0x41]==2&&b.reg[0x7d]==0&&b.reg[0x7c]==3);
+ {const auto before=b.reads;assert(r.hardwareProbe().state==lab::bmahwd::State::Busy&&b.reads==before);}
+
+ const auto writes=b.writes;assert(r.stop()&&r.awakeRequired()&&b.writes==writes);
+ {const auto before=b.reads;assert(r.hardwareProbe().state==lab::bmahwd::State::Busy&&b.reads==before);}
+ assert(r.motionStop()&&!r.awakeRequired());assert(!power.magic&&b.reg[0x40]==0xa8&&b.reg[0x41]==2&&b.reg[0x7d]==0&&b.reg[0x7c]==3);
+ {const auto beforeWrites=b.writes;const auto beforeCount=r.count();const auto h=r.hardwareProbe();assert(h.rawObserved&&r.count()==beforeCount&&r.known()&&b.writes==beforeWrites&&!power.magic);}
  const auto count=r.count();const auto j=r.journal(day);BasicStepRuntime<FakeBus> reboot(b,&power);reboot.restore(j,true,day+1);assert(reboot.known()&&reboot.count()==count);reboot.tick(day+86400,mockMs);assert(!reboot.known()&&reboot.count()==0);
  // Invalid checksum/untrusted clock never turn a stale count into a current value.
  auto broken=j;broken.count++;BasicStepRuntime<FakeBus> cold(b);cold.restore(broken,true,day);assert(!cold.known());cold.restore(j,false,day);assert(!cold.known());

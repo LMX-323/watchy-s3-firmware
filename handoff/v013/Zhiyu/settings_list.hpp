@@ -57,7 +57,7 @@ inline SettingsRows settingsRows(SettingsPage page,const SettingsData& d){
    char code[8];snprintf(code,sizeof code,"%06lu",(unsigned long)(d.bleNumber%1000000u));
    r.add("配对码",code);r.add("确认配对","",I::BleConfirm);r.add("取消配对","",I::BleCancel);
   }else{
-   r.add("蓝牙",d.bleFault?"状态未知":d.bleReady?"已连接":d.bleEnabled?"配对中":"关闭",I::BleToggle);
+   r.add("蓝牙",d.bleFault?"状态未知":d.bleReady?"已连接":d.bleEnabled?(d.bleChallenge?"配对中":"连接中"):"关闭",I::BleToggle);
    r.add("通知内容",d.blePreview?"显示":"隐藏",I::BlePreview);
    r.add("清除配对","",I::BleForget);
   }break;

@@ -107,6 +107,8 @@ if args.face == 'integrated':
 if args.face=='integrated':
     from notifications.stage_notifications import install as install_notices
     flags+=install_notices(args.work/'dep_src')
+from power.stage_power import patch_entry as patch_power_entry
+patch_power_entry(target/'Zhiyu.ino')
 link_flags=(args.work/'wifi_link_flags.txt').read_text(encoding='utf-8') if args.wifi_runtime else '-Wl,--wrap=nvs_flash_init'
 (args.work/'link_flags.txt').write_text(link_flags,encoding='utf-8')
 (args.work/'include_flags.txt').write_text(flags,encoding='utf-8')

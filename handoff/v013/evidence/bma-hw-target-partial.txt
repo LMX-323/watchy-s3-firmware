@@ -1,0 +1,11 @@
+Standalone full-option exact 49f67662 candidate was staged and compiled using ESP32-S3 Arduino core 3.3.5, no PSRAM, 16 MiB, all five options; primary app object compiled, independent full linker not reached. Stopped duplicate compile at parent/integration request (exit 130) to prioritize combined final link. Do NOT interpret as full target build success.
+Actual generated primary translation unit and object SHA256:
+055220c0a09041cada95ac171b489cce93be5a7441799103991b48059f69a4e8  ../bma-stage/build/sketch/Zhiyu.ino.cpp
+f0fe2e1d2c21836b7f1f091fe0db3e6a5a29433e30d9f4125d4ae6d30d39139e  ../bma-stage/build/sketch/Zhiyu.ino.cpp.o
+1332652 bytes ../bma-stage/build/sketch/Zhiyu.ino.cpp.o
+Staged probe header and source hashes:
+859ef08f47f449c5ae4621881fa5524c75ba483ff2d53c244cf99a7bb14ba91f  handoff/v013/Zhiyu/bma_hw_probe.hpp
+859ef08f47f449c5ae4621881fa5524c75ba483ff2d53c244cf99a7bb14ba91f  ../bma-stage/Zhiyu/bma_hw_probe.hpp
+Object count at cancellation:
+78
+No independent app bin published. Final integrated target verification belongs to combined integration.

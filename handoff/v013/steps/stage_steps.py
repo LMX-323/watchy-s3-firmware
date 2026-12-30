@@ -127,6 +127,21 @@ void status(){''')
   if(stepRuntime.running()&&!stepRuntime.backgroundRunning()&&nav.state().page!=mite::Page::Steps)stepStop();''')
     edit('void commandLine(const char* b){','''void commandLine(const char* b){
   if(!strcmp(b,"STEP STATUS")){stepStatus();return;}
+  if(!strcmp(b,"STEP HW PROBE")){
+    // Local USB command only, never automatic on boot/minute wake. Require
+    // ordinary software schedule off and both sensor owners idle.
+    if(!boardOK()||!sleep.usbConnected()||!stepSafe()||stepSchedule.enabled()||stepRuntime.awakeRequired()){
+      Serial.println("STEP HW rejected: require local USB, healthy idle screen, STEP BG OFF");return;
+    }
+    const auto h=stepRuntime.hardwareProbe();
+    Serial.printf("STEP HW state=%u family_addr=0x%02x family_id=0x%02x exact_model=unknown snapshot=%d internal=0x%02x count_valid=0\\n",
+       unsigned(h.state),unsigned(h.address),unsigned(h.id),h.snapshotObserved,unsigned(h.internal));
+    if(h.snapshotObserved)Serial.printf("STEP HW REG pwr_conf=0x%02x pwr_ctrl=0x%02x accel_conf=0x%02x accel_range=0x%02x sensor_time_raw=%lu\\n",
+       unsigned(h.powerConfig),unsigned(h.powerControl),unsigned(h.accelConfig),unsigned(h.accelRange),(unsigned long)h.sensorTime);
+    if(h.rawObserved)Serial.printf("STEP HW RAW first=%lu second=%lu unverified_not_credited=1\\n",(unsigned long)h.rawFirst,(unsigned long)h.rawSecond);
+    else Serial.println("STEP HW RAW unavailable; no valid hardware step count");
+    return;
+  }
   if(!strcmp(b,"STEP PROBE")){
     if(stepSafe()&&!stepRuntime.awakeRequired()){ const bool ok=stepRuntime.probe(); Serial.printf("STEP ID probe=%d addr=0x%02x\\n",ok,unsigned(stepRuntime.addr())); }
     else Serial.println("STEP PROBE rejected");return;
