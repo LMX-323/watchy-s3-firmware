@@ -1,6 +1,7 @@
 #pragma once
 #include "health.hpp"
 #include "ppg_quality.hpp"
+#include "ppg_motion_gate.hpp"
 #include "ui/mite_inspired/mite_ui.hpp"
 #include <cstdint>
 #include <algorithm>
@@ -11,10 +12,17 @@ constexpr uint32_t Armed=0x50475031u;
 constexpr uint8_t Address=0x57,Part=0x15,Mode=0x09,LedRed=0x0c,LedIr=0x0d;
 enum class Failure:uint8_t{None,Unavailable,LowBattery,Motion,Driver,Contact,Signal,Timing,Timeout,Cancelled,StopUnverified};
 enum class AdcChoice:uint8_t{Auto,Fixed8,Fixed4};
+// Failure enum/number stays unchanged; detail distinguishes Timing and bus faults.
+enum class TimingDetail:uint8_t{None,PollLate,Ambient,PowerReady,Overflow,Pointer,FullAmbiguous,Backlog,NoData,WindowShort,WindowLong,StatusRead,PointerRead,FifoRead};
+enum class WindowBreak:uint8_t{Motion,Optical};
 struct Diagnostics{
  uint16_t motionMissing=0,motionGate=0,lowRed=0,lowIr=0,highRed=0,highIr=0,accepted=0,windowResets=0,longest=0;
  uint8_t gainChanged=0,adcConfig=0x43;Quality quality=Quality::NotRun;
  QualityDetail detail{};bool irQuiet=false;AdcChoice adcChoice=AdcChoice::Auto;
+ uint16_t motionSamples=0,motionReadFailure=0,motionAge=0,motionGap=0,motionGapObserved=0,motionClock=0,motionMagnitude=0,motionDelta=0,motionImplausible=0,motionUnsettled=0;
+ uint16_t resetMotion=0,resetOptical=0,discardedMotion=0,fifoEmpty=0,fifoCatchup=0;
+ uint16_t maxMotionGap=0,maxLoopGap=0,maxPollGap=0;
+ uint8_t fifoMax=0;TimingDetail timing=TimingDetail::None;
 };
 }
 // Driver owns only MAX30102. Step owner handles BMA422 motion on same serial bus.
@@ -25,19 +33,21 @@ class PpgRuntime{
   ppg::WristWindow window_{};
   ppg::Diagnostics diag_{};
   uint8_t weakStreak_=0;bool gainDone_=false,manual_=false;
-  watchy::health::MotionGate motionGate_{};
+  ppg::MotionGate motionGate_{};
   watchy::mite::HealthView v_{};
   watchy::health::Estimate pending_{};
   ppg::Failure failure_=ppg::Failure::None;
   bool active_=false,maxTouched_=false,motionTouched_=false,unsafe_=false;
-  uint32_t start_=0,lastPoll_=0,lastData_=0,lastMotion_=0,result_=0,windowAt_=0;
-  bool seenMotion_=false,firstPoll_=true,irMotionQuiet_=true;
+  uint32_t start_=0,lastPoll_=0,lastData_=0,lastMotion_=0,result_=0,windowAt_=0,lastLoop_=0;
+  bool seenMotion_=false,firstPoll_=true,firstLoop_=true,irMotionQuiet_=true,dropAfterMotion_=true,warmupFlush_=true,warmFrameSubmitted_=false;
   int16_t motionX_=0,motionY_=0,motionZ_=0,anchorX_=0,anchorY_=0,anchorZ_=0;
   uint16_t ratio_=0;
   static constexpr uint32_t LimitMs=20000,FreshMs=60000;
   static constexpr uint32_t MinSample=12000,MaxSample=240000;
   static constexpr uint8_t AdcDefault=0x43,AdcHighGain=0x23,LedCurrent=0x26;
   static void inc(uint16_t& x){if(x!=UINT16_MAX)++x;}
+  static void maxGap(uint16_t& x,uint32_t gap){x=std::max(x,uint16_t(std::min(gap,uint32_t(UINT16_MAX))));}
+  void timing(ppg::TimingDetail d,uint32_t now,ppg::Failure failure=ppg::Failure::Timing){diag_.timing=d;finish(failure,now);}
   bool read(uint8_t r,uint8_t*b,size_t n){return bus_.read(ppg::Address,r,b,n);}
   bool wr(uint8_t r,uint8_t v){return bus_.write(ppg::Address,r,v);}
   bool check(uint8_t r,uint8_t expected,uint8_t mask=255){uint8_t v=0;return read(r,&v,1)&&(v&mask)==expected;}
@@ -58,7 +68,7 @@ class PpgRuntime{
     uint8_t status[2]{};
     return wr(2,0)&&wr(3,0)&&wr(4,0)&&wr(5,0)&&wr(6,0)&&wr(8,0)&&
       wr(0x0a,diag_.adcConfig)&&wr(ppg::LedRed,LedCurrent)&&wr(ppg::LedIr,LedCurrent)&&read(0,status,2)&&
-      wr(ppg::Mode,3)&&check(ppg::Mode,3)&&check(0x0a,diag_.adcConfig)&&check(ppg::LedRed,LedCurrent)&&check(ppg::LedIr,LedCurrent);
+      wr(ppg::Mode,3)&&check(ppg::Mode,3)&&check(0x0a,diag_.adcConfig)&&check(8,0)&&check(ppg::LedRed,LedCurrent)&&check(ppg::LedIr,LedCurrent);
   }
   bool changeGain(){
     // One bounded range change during warmup: same current, pulse width/rate.
@@ -69,7 +79,14 @@ class PpgRuntime{
       read(0,status,2)&&!(status[0]&0x21u)&&wr(ppg::Mode,3)&&check(ppg::Mode,3)&&
       check(ppg::LedRed,LedCurrent)&&check(ppg::LedIr,LedCurrent);
   }
-  void clearWindow(){if(window_.count()){inc(diag_.windowResets);window_.clear();}windowAt_=0;v_.progressPct=0;irMotionQuiet_=true;}
+  void clearWindow(ppg::WindowBreak reason=ppg::WindowBreak::Motion){
+    if(window_.count()){
+      inc(diag_.windowResets);if(reason==ppg::WindowBreak::Motion)inc(diag_.resetMotion);else inc(diag_.resetOptical);
+      window_.clear();
+    }
+    windowAt_=0;v_.progressPct=0;irMotionQuiet_=true;
+    if(reason==ppg::WindowBreak::Motion)dropAfterMotion_=true;
+  }
   void clearResult(){v_.sampleFresh=v_.heartRateValid=v_.spo2Valid=false;v_.bpm=v_.spo2Pct=0;ratio_=0;v_.ratioMilli=0;}
   void finish(ppg::Failure reason,uint32_t now){
     active_=false;window_.clear();windowAt_=0;v_.progressPct=0;motionGate_.reset();
@@ -103,6 +120,10 @@ public:
   uint16_t ratioMilli()const{return ratio_;}
   bool awakeRequired()const{return active_||unsafe_;}
   bool active()const{return active_;}
+  // At most one initial warming hint; display completion continues through
+  // panel.tick. All in-acquisition intermediate redraws wait for terminal state.
+  bool frameAllowed(uint32_t now)const{return !active_||(manual_&&!warmFrameSubmitted_&&uint32_t(now-start_)<1500);}
+  void frameSubmitted(){if(active_)warmFrameSubmitted_=true;}
   void discardResult(){if(!awakeRequired()){clearResult();v_.phase=watchy::mite::HealthPhase::Off;v_.signal=watchy::mite::Signal::Unknown;}}
   // No boot scan; recover only if our previous MCU instance exposed this sensor.
   void recover(uint32_t now){
@@ -116,7 +137,7 @@ public:
        (adc!=ppg::AdcChoice::Auto&&adc!=ppg::AdcChoice::Fixed8&&adc!=ppg::AdcChoice::Fixed4))return false;
     clearResult();clearWindow();diag_={};diag_.adcChoice=adc;
     diag_.adcConfig=adc==ppg::AdcChoice::Fixed4?AdcHighGain:AdcDefault;
-    weakStreak_=0;gainDone_=adc!=ppg::AdcChoice::Auto;manual_=manual;motionGate_.reset();seenMotion_=false;firstPoll_=true;
+    weakStreak_=0;gainDone_=adc!=ppg::AdcChoice::Auto;manual_=manual;motionGate_.reset();seenMotion_=false;firstPoll_=firstLoop_=true;dropAfterMotion_=warmupFlush_=true;warmFrameSubmitted_=false;
     motionTouched_=true; // motionStart may partially expose hardware
     if(!motion_.motionStart()){finish(ppg::Failure::Unavailable,now);return false;}
     if(!maxStart()){finish(ppg::Failure::Driver,now);return false;}
@@ -141,13 +162,26 @@ public:
     }
     if(!safe){finish(ppg::Failure::LowBattery,now);return;}
     if(uint32_t(now-start_)>=LimitMs){finish(ppg::Failure::Timeout,now);return;}
-    if(uint32_t(now-lastPoll_)<20)return;
-    if(!firstPoll_&&uint32_t(now-lastPoll_)>120){finish(ppg::Failure::Timing,now);return;}
-    if(firstPoll_)lastData_=now; // sensor setup is not missing-data time; session limit still starts at start_
-    lastPoll_=now;firstPoll_=false;
+    if(!firstLoop_)maxGap(diag_.maxLoopGap,uint32_t(now-lastLoop_));
+    firstLoop_=false;lastLoop_=now;
+    const uint32_t pollGap=now-lastPoll_;
+    const bool due=pollGap>=10; // same awake loop; no new task/timer or sensor rate
+    if(due&&!firstPoll_){
+      maxGap(diag_.maxPollGap,pollGap);
+      if(pollGap>120){timing(ppg::TimingDetail::PollLate,now);return;}
+    }
+    // Service the 25Hz accelerometer on every existing awake-loop call.
+    // StepRuntime already limits DRDY retry to >=6ms and successful reads
+    // to >=27ms. Never synthesize an intermediate or duplicate sample.
     int16_t x=0,y=0,z=0;uint32_t at=0;
-    const bool mv=motion_.motionRead(x,y,z,at)&&(uint32_t(now-at)<=60||uint32_t(at-now)<=10)&&uint32_t(at-start_)<=uint32_t(now-start_)+10;
+    const bool readMotion=motion_.motionRead(x,y,z,at);
+    const bool mv=readMotion&&(uint32_t(now-at)<=60||uint32_t(at-now)<=10)&&uint32_t(at-start_)<=uint32_t(now-start_)+10;
+    if(!readMotion)inc(diag_.motionReadFailure);else if(!mv)inc(diag_.motionAge);
     if(mv&&(!seenMotion_||lastMotion_!=at)){
+      inc(diag_.motionSamples);
+      if(seenMotion_&&uint32_t(at-start_)>=uint32_t(lastMotion_-start_)){
+        const uint32_t gap=at-lastMotion_;maxGap(diag_.maxMotionGap,gap);if(gap>60)inc(diag_.motionGapObserved);
+      }
       watchy::health::AccelSample a{uint64_t(uint32_t(at-start_)),x,y,z};
       if(window_.count()){
         const int change=std::abs(int(x)-motionX_)+std::abs(int(y)-motionY_)+std::abs(int(z)-motionZ_);
@@ -155,24 +189,55 @@ public:
         if(change>25||total>75)irMotionQuiet_=false;
       }
       motionX_=x;motionY_=y;motionZ_=z;
-      if(!motionGate_.update(a))clearWindow();
+      if(!motionGate_.update(a)){
+        switch(motionGate_.issue()){
+        case ppg::MotionIssue::Implausible:inc(diag_.motionImplausible);break;
+        case ppg::MotionIssue::Clock:inc(diag_.motionClock);break;
+        case ppg::MotionIssue::Interval:inc(diag_.motionGap);break;
+        case ppg::MotionIssue::Magnitude:inc(diag_.motionMagnitude);break;
+        case ppg::MotionIssue::Delta:inc(diag_.motionDelta);break;
+        default:break;
+        }
+        clearWindow();
+      }
       seenMotion_=true;lastMotion_=at;
-    }else if(!mv){inc(diag_.motionMissing);motionGate_.reset();clearWindow();}
+    }else if(!mv){motionGate_.reset();clearWindow();}
     const bool steady=mv&&motionGate_.stableAt(uint32_t(now-start_));
-    if(!steady){inc(diag_.motionGate);weakStreak_=0;clearWindow();v_.signal=watchy::mite::Signal::Poor;}
+    if(!steady){weakStreak_=0;clearWindow();v_.signal=watchy::mite::Signal::Poor;}
+    if(!due)return;
+    if(!mv)inc(diag_.motionMissing);
+    if(!steady){inc(diag_.motionGate);if(mv)inc(diag_.motionUnsettled);}
+    if(firstPoll_)lastData_=now; // setup grace only; session limit unchanged
+    lastPoll_=now;firstPoll_=false;
     uint8_t status[2]{},ptr[3]{};
-    if(!read(0,status,2)||!read(4,ptr,3)){finish(ppg::Failure::Driver,now);return;}
+    if(!read(0,status,2)){timing(ppg::TimingDetail::StatusRead,now,ppg::Failure::Driver);return;}
+    if(!read(4,ptr,3)){timing(ppg::TimingDetail::PointerRead,now,ppg::Failure::Driver);return;}
+    if(status[0]&0x20u){timing(ppg::TimingDetail::Ambient,now);return;}
+    if(status[0]&0x01u){timing(ppg::TimingDetail::PowerReady,now);return;}
+    if(ptr[1]!=0){timing(ppg::TimingDetail::Overflow,now);return;}
+    if(ptr[0]>31||ptr[2]>31){timing(ppg::TimingDetail::Pointer,now);return;}
     const uint8_t n=uint8_t((unsigned(ptr[0])+32u-unsigned(ptr[2]))&31u);
-    if((status[0]&0x21u)||ptr[1]!=0||ptr[0]>31||ptr[2]>31||(!n&&(status[0]&0x80u))||n>6){
-      finish(ppg::Failure::Timing,now);return;
-    }
-    if(!n){if(uint32_t(now-lastData_)>100)finish(ppg::Failure::Timing,now);return;}
+    diag_.fifoMax=std::max(diag_.fifoMax,n);
+    if(!n&&(status[0]&0x80u)){timing(ppg::TimingDetail::FullAmbiguous,now);return;}
+    if(n>6){timing(ppg::TimingDetail::Backlog,now);return;}
+    const bool warming=uint32_t(now-start_)<2000;
+    // Drain and discard the first batch after re-establishing stable motion
+    // or exiting warmup. No pre-motion/pre-gain/old FIFO pair may seed a window.
+    const bool flush=steady&&(dropAfterMotion_||(!warming&&warmupFlush_));
+    if(steady){dropAfterMotion_=false;if(!warming)warmupFlush_=false;}
+    if(!n){inc(diag_.fifoEmpty);if(uint32_t(now-lastData_)>100)timing(ppg::TimingDetail::NoData,now);return;}
     lastData_=now;
-    // At most 4 red/IR pairs per bounded transaction; keep residual FIFO data
-    // for next poll, but any growing backlog is rejected above.
-    const uint8_t take=std::min<uint8_t>(n,4);uint8_t bytes[24]{};
-    if(!read(7,bytes,size_t(take)*6)){finish(ppg::Failure::Driver,now);return;}
-    if(!steady)return;
+    // Drain the entire validated <=6 backlog in <=4-pair transactions.
+    // The actual shared I2C owner limits a read transaction to 24 bytes.
+    uint8_t bytes[36]{};
+    const uint8_t first=std::min<uint8_t>(n,4);
+    if(!read(7,bytes,size_t(first)*6)){timing(ppg::TimingDetail::FifoRead,now,ppg::Failure::Driver);return;}
+    if(n>first){
+      inc(diag_.fifoCatchup);
+      if(!read(7,bytes+size_t(first)*6,size_t(n-first)*6)){timing(ppg::TimingDetail::FifoRead,now,ppg::Failure::Driver);return;}
+    }
+    const uint8_t take=n;
+    if(!steady||flush){for(uint8_t j=0;j<take;++j)inc(diag_.discardedMotion);return;}
     if(uint32_t(now-start_)<2000){
       // Require at least 40 consecutive quiet samples with one channel already
       // in contact range and the other weak but above half the original floor.
@@ -186,7 +251,7 @@ public:
           if(weakStreak_>=40){
             gainDone_=true;
             if(!changeGain()){finish(ppg::Failure::Driver,now);return;}
-            diag_.gainChanged=1;diag_.adcConfig=AdcHighGain;lastData_=now;
+            diag_.gainChanged=1;diag_.adcConfig=AdcHighGain;lastData_=now;dropAfterMotion_=true;
             return; // flush all pre-change samples; normal 2s warmup remains.
           }
         }
@@ -201,7 +266,7 @@ public:
         if(ir<MinSample)inc(diag_.lowIr);
         if(red>MaxSample)inc(diag_.highRed);
         if(ir>MaxSample)inc(diag_.highIr);
-        clearWindow();v_.signal=watchy::mite::Signal::Poor;continue;
+        clearWindow(ppg::WindowBreak::Optical);v_.signal=watchy::mite::Signal::Poor;continue;
       }
       if(!window_.count()){windowAt_=now;irMotionQuiet_=true;anchorX_=motionX_;anchorY_=motionY_;anchorZ_=motionZ_;}
       if(!window_.add(red,ir)){finish(ppg::Failure::Signal,now);return;}
@@ -211,7 +276,7 @@ public:
       if(window_.count()==ppg::WristWindow::Samples){
         // The sample rate is register-derived (50 SPS); also reject gross timing mismatch.
         const uint32_t dt=now-windowAt_;
-        if(dt<9400||dt>10600){finish(ppg::Failure::Timing,now);return;}
+        if(dt<9400||dt>10600){timing(dt<9400?ppg::TimingDetail::WindowShort:ppg::TimingDetail::WindowLong,now);return;}
         if(!maxStop()){finish(ppg::Failure::Driver,now);return;}
         diag_.irQuiet=irMotionQuiet_;
         pending_=window_.estimate(diag_.quality,diag_.detail,manual_,irMotionQuiet_);
