@@ -15,6 +15,7 @@ a.add_argument('--steps-runtime',action='store_true',help='compile bounded real 
 a.add_argument('--health-runtime',action='store_true',help='compile bounded real MAX30102 pulse experiment, requires --steps-runtime, default OFF')
 a.add_argument('--weather-runtime',action='store_true',help='compile optional USB and existing-WiFi weather update, default radio OFF')
 a.add_argument('--wifi-runtime',action='store_true',help='compile guarded real WiFi candidate, radio starts OFF')
+a.add_argument('--battery-log',action='store_true',help='dedicated bounded RTC battery diagnostic profile; default firmware unchanged')
 args=a.parse_args()
 if args.health_runtime and not args.steps_runtime: raise SystemExit('Health runtime requires --steps-runtime for verified shared motion ownership')
 if (args.ble_runtime or args.wifi_runtime or args.steps_runtime or args.weather_runtime) and args.face!='integrated':
@@ -109,6 +110,9 @@ if args.face=='integrated':
     flags+=install_notices(args.work/'dep_src')
 from power.stage_power import patch_entry as patch_power_entry
 patch_power_entry(target/'Zhiyu.ino')
+if args.battery_log:
+    from battery.stage_log import patch_entry as patch_log_entry
+    patch_log_entry(target/'Zhiyu.ino')
 if args.health_runtime:
     from health.stage_health import patch_frame_service
     patch_frame_service(target/'Zhiyu.ino')
