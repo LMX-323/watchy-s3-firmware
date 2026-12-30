@@ -1,0 +1,124 @@
+PASS: portable core (9 scenarios; State=616 B, Core=640 B, Retained=26 B, View=160 B)
+PASS: integration (task DTO, lifecycle, conservative HAL observations, ANCS empty snapshot)
+PASS: staged Arduino sketch entry via host-only API stub; not ESP32 target compile
+PASS: safe defaults: no direct sleep, no GPIO40, measure unknown battery
+PASS: deep plan: clock/alarm deadlines, RTC-only mask, minimum window
+PASS: rejected illegal RTC pin and regressing monotonic time
+PASS: ANCS connected idle, no manual light/deep sleep; require real radio-stop ack
+PASS: transaction-safe peripheral stop, SD rail disabled by default and double-gated by verification
+PASS: deep safety: battery, save state, opt-in and real RTC wake proof required
+PASS: battery thresholds with hysteresis; charging must be known; preserve low BLE, disconnect critical
+PASS: disconnected low battery skips retries unless explicitly allowed; unknown doesn't tear down good link
+PASS: bounded exponential backoff, timeout/stale result, retained retry deadline and link-ack race
+PASS: idle grace with active/work veto and explicit sleep request
+PASS: measured-only battery/external charge integration by actual mode, saturation protection
+PASS: generation-tagged callback rejects late events and callback clock regression
+PASS: 2048 deterministic randomized input combinations preserve sleep/IO safety invariants
+bridge: 7 groups PASS; ANCS 1480 B, task inbox 112 B
+PASS: 5KB canonical framebuffer bounds/polarity
+PASS: unknown key polarity disabled, bounce and held-wake suppressed; GPIO45 rejected
+PASS: versioned RTC envelope and corruption rejection; restores app/retry only
+PASS: target defaults locked, no fabricated acknowledgements
+PASS: full-first, bounded partials, failure/hibernate recovery, stale-generation rejection
+PASS: Policy→driver one-command sequence; SD unmount before cut; persist and hibernate before deep
+PASS: connected SDK idle only; forged/deep held/mixed/unknown GPIO wake blocked
+PASS: reconnect token dispatched first; SD/retained second-stage gates
+transport: 4 groups PASS (consent/bond/security, subscription order & fragmented allowlist, fail-closed/disconnect/stale callbacks, host-lost memory cleanup)
+ANCS UUIDs: 4/4 little-endian conversions PASS
+pairing: 6 groups PASS (disabled default, explicit confirmation, trusted single peer, expiry & downgrade, revoke/retry, solicitation)
+PASS actual WatchBridge TaskInbox + encodeTask: 103 bytes; exact round-trip, replay, TTL, disconnect, old nonce
+PASS actual WatchBridge TaskInbox + encodeTask: 104 bytes; exact round-trip, replay, TTL, disconnect, old nonce
+PASS: 200x200 one-bit face known/unknown clock and battery
+PASS: four-key Core menu/pages and longest countdown layout
+PASS: single-notification privacy defaults, opt-in UTF8, explicit unknown glyph and bounded truncation
+PASS: task Waiting sublabels, hidden stale title/progress, unknown progress not zero
+PASS: exact byte-aligned damage, no change skip, full page/invalidate, altered-payload rejection
+PASS: active timer tick throttle; expiry bypass and no fake acknowledgement
+PASS: large damage/full required and invalid commit rejection
+PASS: invalidated generations, duplicate acknowledgement and invalid refresh rejected
+PASS: 256 randomized bounded UTF8/text/layout inputs preserve frame guards
+agent BLE: 7 groups PASS
+PASS default lock, local authorization, generation, unsupported rail actions
+PASS RTC CRC/readback and fresh desired record
+PASS exact EXT1/timer/deep try ordering and reject rollback
+PASS deep verifies battery, charging, EPD, SD, retention, RF, released RTC keys and polarity
+PASS post-arm key race, timer failure, source cleanup and latched rollback fault
+PASS SDK unsupported path makes no power changes
+PASS managed idle only SDK auto/own locks, reverts on consent revocation
+PASS link-loss and transaction rollback; existing modem settings not overwritten
+  "result": "Python golden -> actual C++ Receiver PASS; Swift runtime not exercised"
+PASS: default locked target, no physical execution/battery or account claims
+PASS: no unchanged-frame renders or physical refresh commands; next clock minute redraws
+PASS: subsecond monotonic carry, wall-clock jump not timer elapsed, regression fail closed
+PASS: actual ANCS parser fragments, timeout/poison session isolation, reconnect and privacy clear
+PASS: real TaskInbox freshness, duplicate, nonce isolation, link loss clearing
+PASS: revoke while private EPD content visible, failed clear blocks sleep until actual safe redraw
+PASS: pending frame owns buffer, on-time actual ACK, stale revision, timeout and late callback rejection
+PASS: confirmed synthetic deep, no ticks in sleep, GPIO45 denied, trusted RTC countdown restore
+PASS: corrupt RTC recovery refuses precise restored countdown, safe cold restart
+PASS: BLE connected waiting uses confirmed synthetic SDK idle only; interaction wakes without deep
+PASS: Policy reconnect generation and failed attempt backoff integrated
+PASS: pending power requires matching explicit completion, not unrelated observation generation
+PASS native retained evidence: first guard rejected, final actual config + source hashes + read-only symbols + result consistent; no build or physical execution in this check.
+PASS B1 candidate primitive: disconnected(epoch) clears all cached text/alert without link call
+PASS B2 candidate: older observation rejected, equal-second newer seq accepted
+transport: 4 groups PASS (consent/bond/security, subscription order & fragmented allowlist, fail-closed/disconnect/stale callbacks, host-lost memory cleanup)
+agent BLE: 7 groups PASS
+PASS R1: exact TTL, duplicate/same-second no extension, future skew bound, wall jump, custom shorter deadline
+PASS R2: later generation revokes, stale/zero ignored, same-generation contradiction fails closed, explicit fresh session
+PASS privacy: old pending completion + failed erase remain blocked; successful redacted replacement required
+PASS refresh: face 30 physical-model refreshes/30min; static menu 0 model refreshes, 15 extra RAM renders/15min
+PASS refresh: repeated ANCS UID no request or physical-model refresh; static notification 0 refresh/10min (10 RAM renders)
+PASS refresh: active countdown 6 model refresh/30s, expiry immediate
+PASS acceptance: 5 regression groups + 3 deliberately reproduced remaining hardware/integration boundaries (not measured current)
+stage manifest/overwrite refusal PASS
+PASS 1 default/authorization/battery/physical proof
+PASS 2 synthetic 75 bpm and ratio, no default SpO2 percent
+PASS 3 explicit synthetic curve, mismatched/unvalidated physical curve refused
+PASS 4 flat/clip/missing dual-channel quality refused
+PASS 5 motion/contact/ambient/gap discard, hard timeout even without tick
+PASS 6 stale generation/source, clock fault, failed shutdown latch
+PASS 7 low battery mid-run, start ACK timeout
+PASS 8 raw software step session (static 0, periodic synthetic steps, no daily claim)
+PASS 9 no unauthorized I/O, exact device ID, wrong variants refused before writes
+PASS 10 bounded MAX FIFO red/IR 18-bit, BMA422 signed12-bit, cleanup-only lease readback
+PASS 11 partial start failure safe rollback and explicit cleanup ACK
+PASS 12 actual Arduino adapter compiled via host shape stub, immutable lock 0 Wire calls
+PASS 13 result expiry/exit cancel and cancellation while shutdown pending
+audio/TF: 9 groups PASS; portable Controller 1128 bytes, 2x512B bounded PCM scratch
+ESP32 profile guards and locked storage: PASS (host; no real SDK execution)
+Python wave independent reader: standard PCM WAV and synthetic samples PASS (temporary fixture removed)
+Mite-inspired UI: 9 groups PASS; 256 random bounded render inputs. Frame=5000 Planner=5064 Navigator=16 Peripherals=80, no PSRAM/physical tests
+PASS 1 default/no proof or conflict denied before I/O, 0x18 cannot be time-multiplexed
+PASS 2 shared exclusive lease/epoch, expiry/cleanup, verified release and clock regression
+PASS 3 actual Session+Registers+Pump synthetic 75bpm, default SpO2 unknown, off verified
+PASS 4 low battery/revocation/cancel uses cleanup-only readback, never display result
+PASS 5 ambient, brownout, FIFO overflow, saturation abort and real-register readback (fake bus)
+PASS 6 no invented burst timestamps, cadence/gap and slow-I/O abort
+PASS 7 driver read failure and failed shutdown hold bus/awake; explicit retry succeeds
+PASS 8 partial start rollback; BMA423 wrong ID causes no writes and unknown-off latch
+PASS 9 raw BMA422 static software step session only, no optical capture
+PASS 10 wrong-generation stop refused; elapsed work expires but same-generation cleanup remains
+PASS 11 real Arduino adapter shape default lock and synthetic owner reject all SDK calls
+PASS 12 actual public Wire API shape, no resets/feature upload/alias writes, partial read no output, cleanup only
+Staged actual .ino entry host shim: no Wire/getter/read/write calls, no physical startup; PASS
+codec/TF target backend gates: 8 groups PASS (fake hardware/FS, actual portable Controller)
+Target-source SDK-shape host simulation: default zero calls, I2C-address collision locked, swallowed I2C error rejected, FatFs RO blocks metadata write/trim PASS; not actual SDK
+PASS: actual health Session 75bpm synthetic, no SpO2, exit erased; UI refreshes=13
+PASS: explicit TF RO then fake panel ACK + second key, actual audio controller silent fixture, completion/unmount
+PASS: health start-ACK timeout, low battery, persistent stop-fault block and explicit retry
+PASS: audio timeout/low battery/failed stop, unresolved part and failed TF unmount remain blocked
+PASS: old ANCS/TaskInbox parsers and new visible panel, disconnected old pending raw + failed erase blocked/recovered
+PASS: synthetic BMA session count/stop/erase and invalid monotonic clock stays locked
+PASS: uint32 normal wrap, >2^32 pause, -2^32 rollback, clock-fault off retry and missed-service timeout
+PASS expanded 11 suites: actual single core+extensions, host fixture sizeof=39552 B (not target footprint), no physical I/O
+PASS grammar: one letter LF/CRLF, malformed line atomic, priority revoke/overflow
+PASS virtual-only boot defaults; DiagnosticApp=39744 host bytes, no physical evidence
+PASS fixed bytes actual ANCS/WB task parsers / monotonic TTL / disconnect / revoke
+PASS actual portable health Session & UI; synthetic HR only, uncalibrated SpO2 absent
+PASS actual silent FixtureAudio two-confirmation sequence, in-memory WAV only, stop/unmount
+PASS unknown/regressed/whole-wrap monotonic while recording; timeout not false completed file
+PASS queue pressure fail-close, partial trailing enable rejected, explicit re-enable, real timer, one command/pump
+Expanded diagnostic portable entry: 7/7 groups PASS (synthetic only)
+Actual setup/loop host USB shim: 3/3 groups PASS, synthetic lock, bounded RX/TX, no raw echo or physical API.
+Staged hash / no-overwrite / explicit synthetic-only guard PASS

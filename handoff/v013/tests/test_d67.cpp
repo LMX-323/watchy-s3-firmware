@@ -1,0 +1,330 @@
+#include "../Zhiyu/d67_panel.hpp"
+#include <array>
+#include <cassert>
+#include <cstdio>
+#include <vector>
+
+struct Cmd {
+  uint8_t code;
+  std::vector<uint8_t> payload;
+};
+struct MockIO {
+  uint32_t clock = 0, activated = 0;
+  unsigned duration = 0;
+  uint8_t mode = 0;
+  bool stuckReset = false, omitRefreshRise = false, stuckRefreshFall = false;
+  bool omitOffRise = false, stuckOffFall = false;
+  bool transferOpen = false;
+  std::vector<Cmd> log;
+  std::vector<bool> resets;
+  unsigned transferred = 0;
+  void begin() {}
+  uint32_t now() const { return clock; }
+  bool busyHigh() const {
+    if (stuckReset) return true;
+    if (!duration) return false;
+    uint32_t age = clock - activated;
+    if (age < 7) return false;
+    if ((mode == 0x83 && stuckOffFall) || (mode != 0x83 && stuckRefreshFall)) return true;
+    return age < 7 + duration;
+  }
+  void reset(bool high) { resets.push_back(high); duration = 0; }
+  void command(uint8_t v, std::initializer_list<uint8_t> d) {
+    assert(!transferOpen);
+    log.push_back(Cmd{v, d});
+    if (v == 0x22) mode = *d.begin();
+    if (v == 0x20) {
+      activated = clock;
+      if ((mode == 0x83 && omitOffRise) || (mode != 0x83 && omitRefreshRise)) duration = 0;
+      else duration = (mode == 0x83) ? 30 : (mode == 0xfc) ? 50 : 100;
+    }
+  }
+  void startData(uint8_t v) {
+    assert(!transferOpen);
+    transferOpen = true;
+    log.push_back(Cmd{v, {}});
+  }
+  void data(uint8_t b) {
+    assert(transferOpen);
+    log.back().payload.push_back(b);
+    ++transferred;
+  }
+  void endData() {
+    assert(transferOpen);
+    transferOpen = false;
+  }
+};
+using Panel = lab::BasicD67Panel<MockIO>;
+using Frame = std::array<uint8_t, lab::D67FrameBytes>;
+
+static void finish(Panel &p) {
+  auto &i = p.io();
+  for (unsigned it = 0; p.busy() && it < 8000; ++it) {
+    assert(!p.readyForSleep());
+    unsigned before = i.transferred;
+    p.tick();
+    assert(i.transferred - before <= Panel::ChunkBytes);
+    i.clock += 5;
+  }
+  assert(!p.busy() && !i.transferOpen);
+}
+static unsigned count(const MockIO &i, uint8_t code, int first = -1) {
+  unsigned n = 0;
+  for (const Cmd &c : i.log) {
+    if (c.code == code && (first < 0 || (!c.payload.empty() && c.payload[0] == first))) ++n;
+  }
+  return n;
+}
+static const Cmd &first(const MockIO &i, uint8_t code) {
+  for (const auto &c : i.log) if (c.code == code) return c;
+  assert(false);
+  return i.log.front();
+}
+static bool has(const MockIO &i, uint8_t code, std::initializer_list<uint8_t> p) {
+  for (const auto &c : i.log)
+    if (c.code == code && c.payload == std::vector<uint8_t>(p)) return true;
+  return false;
+}
+static void ready(Panel &p, Frame &f) {
+  assert(p.begin() && p.request(f.data()));
+  finish(p);
+  assert(p.readyForSleep() && p.fullCount() == 1 && !p.fault());
+}
+static void testsWindows() {
+  Frame x{}, y{};
+  assert(!lab::d67DirtyWindow(x.data(), y.data()).valid);
+  y[0] = 0x80;
+  y[lab::D67FrameBytes - 1] = 0x01;
+  auto w = lab::d67DirtyWindow(x.data(), y.data());
+  assert(w.valid && w.x0 == 0 && w.x1 == 24 && w.y0 == 0 && w.y1 == 199 && w.bytes() == 5000);
+  y.fill(0);
+  y[37] = 0xff; // X byte=12, Y=1
+  w = lab::d67DirtyWindow(x.data(), y.data());
+  assert(w.valid && w.x0 == 12 && w.x1 == 12 && w.y0 == 1 && w.y1 == 1 && w.bytes() == 1);
+}
+static void testsFirstFull() {
+  Panel p;
+  Frame f{}; f[0] = 0x5A;
+  assert(!p.readyForSleep() && !p.request(f.data()));
+  assert(p.begin() && p.request(f.data()) && p.busy());
+  assert(!p.request(f.data()));
+  f[0] = 0xff;
+  finish(p);
+  const uint8_t expected[] = {0x12,0x01,0x11,0x44,0x45,0x3c,0x18,0x4e,0x4f,0x24,0x22,0x20,0x10};
+  auto &i = p.io();
+  assert(i.log.size() == sizeof expected);
+  for (size_t j = 0; j < sizeof expected; ++j) assert(i.log[j].code == expected[j]);
+  assert(i.resets == std::vector<bool>({false,true}));
+  assert(first(i, 0x24).payload.size() == lab::D67FrameBytes && first(i, 0x24).payload[0] == 0xa5);
+  assert(has(i, 0x22, {0xf7}) && has(i, 0x10, {1}));
+  assert(p.readyForSleep() && p.fullCount() == 1 && p.partialCount() == 0);
+  assert(!p.controllerRamSynced());
+  assert(p.lastTrace().ramBytes == 5000 && p.lastTrace().acknowledged);
+  assert(!p.lastTrace().oldKnown && p.lastTrace().waveform==0xf7);
+  f[0] = 0x5a;
+  assert(p.request(f.data()) && !p.busy() && p.unchangedCount() == 1);
+  p.forceFullNext();
+  assert(p.request(f.data()) && p.busy()); finish(p);
+  assert(p.readyForSleep() && p.fullCount() == 2);
+}
+static void optIn(Panel &p, Frame &f) {
+  p.partialEnabled(true);
+  assert(p.request(f.data())); finish(p);
+  assert(!p.readyForSleep() && p.controllerRamSynced() && !p.fault());
+}
+// Model the two physical RAM planes and their window addressing. It validates
+// intended byte semantics, not an analog electrophoretic waveform.
+struct RamModel {
+  std::array<uint8_t,5000> prev{},cur{},glass{};
+  unsigned x0=0,x1=24,y0=0,y1=199,mode=0;
+  bool previousKnown=false,currentKnown=false,glassKnown=false;
+  void invalidate() { previousKnown=currentKnown=false; }
+  void consume(const Cmd &c) {
+    if(c.code==0x12 || c.code==0x10) invalidate();
+    if(c.code==0x44) {x0=c.payload[0];x1=c.payload[1];}
+    if(c.code==0x45) {y0=c.payload[0];y1=c.payload[2];}
+    if(c.code==0x24 || c.code==0x26) {
+      bool whole=x0==0 && x1==24 && y0==0 && y1==199;
+      unsigned width=x1-x0+1;
+      assert(c.payload.size()==width*(y1-y0+1));
+      auto &ram=c.code==0x24?cur:prev;
+      for(unsigned k=0;k<c.payload.size();++k)
+        ram[(y0+k/width)*25+x0+k%width]=c.payload[k];
+      if(whole) (c.code==0x24?currentKnown:previousKnown)=true;
+    }
+    if(c.code==0x22) mode=c.payload[0];
+    if(c.code==0x20 && mode==0xf7) {
+      assert(currentKnown);
+      glass=cur;glassKnown=true;
+    } else if(c.code==0x20 && mode==0xfc) {
+      assert(glassKnown && previousKnown && currentKnown && glass==prev);
+      for(unsigned y=0;y<200;++y) for(unsigned x=0;x<25;++x) {
+        unsigned i=y*25+x;
+        if(x>=x0&&x<=x1&&y>=y0&&y<=y1) glass[i]=cur[i];
+        else assert(glass[i]==cur[i]); // unchanged bytes, even if refresh window were global
+      }
+    }
+  }
+  void inspect(const MockIO &io) {
+    for(const auto &c:io.log) consume(c);
+  }
+  void check(const Frame &frame) {
+    assert(previousKnown && currentKnown && glassKnown && prev==cur && cur==glass);
+    for(unsigned i=0;i<5000;++i) assert(glass[i]==uint8_t(~frame[i]));
+  }
+};
+static void testsPartial() {
+  Panel p;
+  Frame f{};
+  ready(p, f);
+  auto &i=p.io();
+  i.log.clear();
+  RamModel model;
+  optIn(p,f);
+  model.inspect(i); model.check(f);
+  assert(p.fullCount()==2 && p.partialCount()==0);
+  assert(count(i,0x24)==2 && count(i,0x26)==2 && !count(i,0x10,1));
+  assert(p.lastTrace().ramBytes==20000);
+  i.log.clear();
+  unsigned resets=i.resets.size();
+  f[25*20 + 3]=0x80;
+  f[25*23 + 7]=0x01;
+  assert(p.request(f.data())); finish(p);
+  auto w=p.lastWindow();
+  assert(w.x0==3 && w.x1==7 && w.y0==20 && w.y1==23 && w.bytes()==20);
+  assert(!p.readyForSleep() && p.controllerRamSynced() && p.partialCount()==1 && p.fullCount()==2);
+  assert(i.resets.size()==resets && !count(i,0x12) && !count(i,0x10));
+  assert(count(i,0x24)==2 && count(i,0x26)==1);
+  assert(has(i,0x44,{3,7}) && has(i,0x45,{20,0,23,0}));
+  assert(has(i,0x4e,{3}) && has(i,0x4f,{20,0}));
+  assert(count(i,0x22,0xfc)==1 && count(i,0x22,0x83)==1);
+  unsigned n=0, stage=0;
+  for (const auto &c:i.log) {
+    if(c.code==0x22 && c.payload[0]==0xfc) {assert(stage==1);stage=2;}
+    if(c.code==0x22 && c.payload[0]==0x83) {assert(stage==4);stage=5;}
+    if(c.code==0x24 || c.code==0x26) {
+      assert(c.payload.size()==20);
+      assert(c.payload[0]==0x7f && c.payload[19]==0xfe);
+      for(unsigned j=1;j<19;++j) assert(c.payload[j]==0xff);
+      ++n;
+      if(stage==0) {assert(c.code==0x24);stage=1;}
+      else if(stage==2) {assert(c.code==0x26);stage=3;}
+      else if(stage==3) {assert(c.code==0x24);stage=4;}
+      else assert(false);
+    }
+  }
+  assert(n==3 && stage==5);
+  model.inspect(i); model.check(f);
+  const auto t=p.lastTrace();
+  assert(t.acknowledged && t.partial && t.retainedRam && t.oldKnown && t.whiteToBlack==2 && !t.blackToWhite);
+  assert(t.ramBytes==60 && t.oldCrc!=t.newCrc && t.newCrc==lab::d67Crc32(f.data()));
+  assert(t.newWireCrc==lab::d67Crc32(f.data(),true) && t.refreshRiseMs>0 && t.refreshHighMs>0 && t.powerOffRiseMs>0 && t.powerOffHighMs>0);
+
+  i.log.clear();
+  f[25*20+3]=0x10;
+  assert(p.request(f.data())); finish(p);
+  assert(p.partialCount()==2 && p.lastWindow().bytes()==1);
+  assert(p.lastTrace().oldCrc==t.newCrc && p.lastTrace().whiteToBlack==1 && p.lastTrace().blackToWhite==1);
+  assert(first(i,0x24).payload==std::vector<uint8_t>({0xef}));
+  assert(first(i,0x26).payload==std::vector<uint8_t>({0xef}));
+  model.inspect(i); model.check(f);
+  assert(p.prepareSleep() && p.readyForSleep() && !p.controllerRamSynced());
+  assert(count(i,0x10,1)==1);
+  assert(p.prepareSleep() && count(i,0x10,1)==1); // idempotent
+  // Same boot, real controller hibernation means the next changed frame must be full.
+  f[0]=1; assert(p.request(f.data())); finish(p);
+  assert(p.fullCount()==3 && p.partialCount()==2 && !strcmp(p.lastTrace().reason,"ram-unknown"));
+}
+static void testsPeriodicAndOptIn() {
+  Panel p;
+  Frame f{};
+  ready(p,f);
+  ++f[0]; assert(p.request(f.data())); finish(p);
+  assert(p.fullCount()==2 && p.partialCount()==0);
+  optIn(p,f);
+  for (unsigned k=0;k<Panel::MaxPartials;++k) {
+    ++f[0]; assert(p.request(f.data())); finish(p);
+  }
+  assert(p.partialCount()==Panel::MaxPartials);
+  ++f[0]; assert(p.request(f.data())); finish(p);
+  assert(p.fullCount()==4 && !strcmp(p.lastTrace().reason,"count-limit"));
+  f.fill(0x55); assert(p.request(f.data())); finish(p);
+  assert(p.fullCount()==5 && !strcmp(p.lastTrace().reason,"area-limit"));
+  p.io().clock+=Panel::MaxPartialAgeMs;
+  ++f[0]; assert(p.request(f.data())); finish(p);
+  assert(p.fullCount()==6 && !strcmp(p.lastTrace().reason,"age-limit"));
+  p.partialEnabled(false);
+  assert(p.request(f.data())); finish(p); // even unchanged: full recovery
+  assert(p.fullCount()==7 && p.readyForSleep() && !p.controllerRamSynced());
+}
+static void testsRetainedBaselineAndPatterns() {
+  Frame f{}, ack{};
+  Panel p;
+  p.begin(); p.partialEnabled(true);
+  assert(!p.restoreBaseline(ack.data(),0,0));
+  assert(lab::d67TestPattern(f.data(),0) && p.request(f.data())); finish(p);
+  assert(p.fullCount()==1 && !p.readyForSleep());
+  for(uint8_t pattern : {1,2,1,3}) {
+    assert(lab::d67TestPattern(f.data(),pattern) && p.request(f.data())); finish(p);
+    assert(p.lastTrace().partial && p.lastTrace().whiteToBlack+p.lastTrace().blackToWhite>=384);
+    assert(p.controllerRamSynced());
+  }
+  assert(p.partialCount()==4);
+  assert(p.prepareSleep() && p.readyForSleep());
+  uint8_t count=0;
+  assert(!p.copyBaseline(ack.data(),count)); // C2 hard-disabled
+  Panel q; q.begin(); q.partialEnabled(true);
+  assert(!q.restoreBaseline(f.data(),0,0));
+  assert(q.request(f.data())); finish(q);
+  assert(q.fullCount()==1 && q.partialCount()==0);
+  assert(!lab::d67TestPattern(f.data(),4));
+}
+static void testsFaultsAndWrap() {
+  Frame f{};
+  {
+    Panel p; p.begin();
+    p.io().stuckReset = true;
+    assert(p.request(f.data())); finish(p);
+    assert(p.fault() && !p.readyForSleep() && !p.hasFrame());
+    assert(strcmp(p.lastError(), "reset-busy") == 0);
+    assert(!p.request(f.data()) && !p.begin());
+    assert(!has(p.io(), 0x10, {1}));
+  }
+  {
+    Panel p; p.begin();
+    p.io().omitRefreshRise = true;
+    assert(p.request(f.data())); finish(p);
+    assert(p.fault() && strcmp(p.lastError(), "refresh-no-busy-rise") == 0);
+    assert(!p.readyForSleep() && !has(p.io(), 0x10, {1}));
+  }
+  {
+    Panel p; p.begin();
+    p.io().stuckRefreshFall = true;
+    assert(p.request(f.data())); finish(p);
+    assert(p.fault() && strcmp(p.lastError(), "refresh-no-busy-fall") == 0);
+  }
+  {
+    Panel p; ready(p, f); optIn(p,f);
+    p.io().omitOffRise = true; p.io().log.clear();
+    ++f[0]; assert(p.request(f.data())); finish(p);
+    assert(p.fault() && strcmp(p.lastError(), "power-off-no-busy-rise") == 0);
+    assert(!p.hasFrame() && !p.readyForSleep() && !has(p.io(), 0x10, {1}));
+    assert(p.partialCount() == 0);
+  }
+  {
+    Panel p; ready(p, f); optIn(p,f);
+    p.io().stuckOffFall = true;
+    ++f[0]; assert(p.request(f.data())); finish(p);
+    assert(p.fault() && strcmp(p.lastError(), "power-off-no-busy-fall") == 0);
+  }
+  {
+    Panel p; p.io().clock = 0xfffffff0;
+    ready(p, f);
+    assert(p.io().clock < 10000); // wrapped while resetting or transferring
+  }
+}
+
+int main() {
+  testsWindows(); testsFirstFull(); testsPartial(); testsPeriodicAndOptIn(); testsRetainedBaselineAndPatterns(); testsFaultsAndWrap();
+  puts("6/6 groups PASS: dirty bytes, exact default full, awake two-bank sync and hibernate/reinit, periodic/opt-in/full, C2 disabled and test patterns, BUSY faults and clock wrap.");
+}

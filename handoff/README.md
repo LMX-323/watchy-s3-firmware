@@ -1,0 +1,1 @@
+Watchy-S3 v0.11 development source archive, latest Z工坊黑体 UI. This is not flashable firmware; preserve and verify the manufacturer's entire 16 MiB flash before any writes. Build and bring up hardware specifically for the modified board, no PSRAM. Main is unchanged.

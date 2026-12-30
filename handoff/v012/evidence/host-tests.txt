@@ -1,0 +1,6 @@
+6/6 groups PASS: dirty bytes, tested full path, partial RAM restoration, periodic/opt-in/full, retained-baseline guard, BUSY faults and clock wrap.
+PASS one-shot wake, released-before-setup, held key, bounce, chords, millis wrap, down awake-only
+PASS CRC, deep-only retention, timer/EXT1 plausibility, cold reset and midnight, range
+PASS sleep gating on USB, keys, valid time, confirmed current-minute frame, idle, grace and minimum interval
+PASS sleep policy tests
+RTC D67 retention: seq, time, capped age, full count, corrupt pixels, invalidation PASS
