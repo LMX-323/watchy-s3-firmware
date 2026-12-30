@@ -11,9 +11,12 @@ a.add_argument('--entry',type=P,default=P(__file__).resolve().parent/'Zhiyu')
 a.add_argument('--face', choices=('stock', 'd', 'integrated'), default='integrated',
                help='integrated: optional rounded face and refresh settings; stock: legacy; d: legacy experiment')
 a.add_argument('--ble-runtime',action='store_true',help='compile guarded real BLE/ANCS candidate, radio starts OFF')
+a.add_argument('--steps-runtime',action='store_true',help='compile bounded real BMA422 experiment, default OFF')
+a.add_argument('--health-runtime',action='store_true',help='compile bounded real MAX30102 pulse experiment, requires --steps-runtime, default OFF')
 a.add_argument('--wifi-runtime',action='store_true',help='compile guarded real WiFi candidate, radio starts OFF')
 args=a.parse_args()
-if (args.ble_runtime or args.wifi_runtime) and args.face!='integrated':
+if args.health_runtime and not args.steps_runtime: raise SystemExit('Health runtime requires --steps-runtime for verified shared motion ownership')
+if (args.ble_runtime or args.wifi_runtime or args.steps_runtime) and args.face!='integrated':
     raise SystemExit('Real radio candidates require --face integrated')
 for key in ['base','mite','gfx','work','entry']:setattr(args,key,getattr(args,key).resolve())
 if args.work.exists(): raise SystemExit('work directory must not exist; retain previous build')
@@ -85,6 +88,14 @@ if args.wifi_runtime:
 if args.face == 'integrated':
     from settings.stage_settings import patch_entry as patch_settings_entry
     patch_settings_entry(target/'Zhiyu.ino')
+    if args.steps_runtime:
+        from steps.stage_steps import install as install_steps, patch_entry as patch_steps_entry
+        flags+=install_steps(args.work/'dep_src',target)
+        patch_steps_entry(target/'Zhiyu.ino')
+    if args.health_runtime:
+        from health.stage_health import install as install_health, patch_entry as patch_health_entry
+        flags+=' '+install_health(args.base,args.work,target)
+        patch_health_entry(target/'Zhiyu.ino')
     # Refresh policy must see the final navigation/settings/radio entry.
     from refresh.stage_refresh import patch_entry as patch_refresh_entry
     patch_refresh_entry(target/'Zhiyu.ino')

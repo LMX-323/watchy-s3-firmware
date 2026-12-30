@@ -1,0 +1,2 @@
+PPG runtime: 5 groups PASS; physical provenance path mocked, 75 bpm synthetic pulse, SpO2 invalid absent calibration
+Combined exact PR4 entry overlays BLE + WiFi + settings + refresh + steps + health: PASS (one bus, safe restart & sleep guards, board-gated RTC recovery).

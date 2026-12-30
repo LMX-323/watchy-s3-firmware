@@ -1,0 +1,11 @@
+BASE 2328496301c70456fa870afd14a149fbab581a46
+periodic 20s replay 36 steps
+PASS BMA422 ID-only gate, data ready, zero/unknown, cadence, shared motion, journal, cross-day, bounded stop, warm recovery and fault latch
+PASS real UI entry Steps menu/start/stop, unknown vs measured zero, actual count, both primary faces omit partial data
+quiet_pocket_desk.csv: 3005 samples, computed 0 steps
+walk_pocket_100.csv: 3934 samples, computed 102 steps
+walk_wrist_100.csv: 4500 samples, computed 94 steps
+walk_wrist_approx100.csv: 4330 samples, computed 103 steps
+Sketch uses 839743 bytes (26%) of program storage space. Maximum is 3145728 bytes.
+Global variables use 54992 bytes (16%) of dynamic memory, leaving 272688 bytes for local variables. Maximum is 327680 bytes.
+No flash, no physical device, no remote write.
