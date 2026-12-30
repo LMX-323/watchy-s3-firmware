@@ -1,0 +1,51 @@
+Independent USB battery guard candidate base main 2328496301c70456fa870afd14a149fbab581a46, NOT health PR5. Original independent source ZIP SHA256 11aa26665f5f94d07ecee65920adb63c274430a308a9d2eae05cfeaa2cf84546, exact source checkpoint SHA256 104d5c9aafe6b63be2fb35d61f55d2df8f1447f8e28926aac7ba7d76165b0b3a. Recovered exact checkpoint and verified both SHA manifests after earlier cloud reset. Original v0.11 archive SHA08241ef49f601ea4cc0a2391d6d15619fbad943cd60c886402e15d971401a372; pinned MiteOS c133347aef9448abefb2ef005d660e6592de02c3 and GFX d4720987895bc49bdb38beb9d3e288de8bd59078, exact clean. Staging all 3 canonical 112 files SHA2f0cfb91f4a607ce8b14bc5111140759722bd12f4c6d4ac3cff700eca9c6a851. Arduino CLI1.3.1 ESP32 core3.3.5; FQBN esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,FlashMode=dio. Existing candidate build command --ble-runtime --wifi-runtime for full radios, no args default integrated radio-free. No PR5 sensor source included. No physical device/USB connection, flash, laptop access or repository mutation.
+Guard observes USB host and queued serial RX before input drains bytes; cold/warm startup has existing 20s grace, each host/RX observation resets 20s stability; verified deep timer wake with no evidence has no new delay/wake timer. Live guard checked before acquisition, between all nine ADC samples and prior to publishing; any reconnect invalidates journal/visible cache and retries only when offline guard and ordinary sample cadence permit. Explicit BAT RAW remains rate-limited deliberate diagnostic even when automatic sampling blocked. No new GPIO, wake source, charging/polarity assertion, NVS or partition write. Physical cable without host/RX, wall charger or unenumerated cable is not detectable; USB=1 means recent guard closed, not physical cable proof. Hardware reconnect/current and true physical charging need actual Codex verification.
+Both real target outputs below; Linux path/environment can affect app hash; compare actual locally compiled app against actual app-only readback. All-feature link_flags equals wifi_link_flags, all 8 NVS wrappers, all 7 proof refs and BLE/WiFi owners in actual ELF; default no radio owners or BLE privacy guard. Prior omitted-wrapper negative test in wifi-runtime.txt not re-run here.
+usb-validation-all
+Sketch uses 1524143 bytes (48%) of program storage space. Maximum is 3145728 bytes.
+Global variables use 84796 bytes (25%) of dynamic memory, leaving 242884 bytes for local variables. Maximum is 327680 bytes.
+App bytes: 1524448
+5c3c70dd3ae1cc541b2995e50f2137c18f0b2453e23a812809c1058e5d97e0cc  usb-validation-all/artifacts/Zhiyu.ino.bin
+usb-validation-default
+Sketch uses 810499 bytes (25%) of program storage space. Maximum is 3145728 bytes.
+Global variables use 52944 bytes (16%) of dynamic memory, leaving 274736 bytes for local variables. Maximum is 327680 bytes.
+App bytes: 810800
+535d8ad5ab9d145e1f5201a4b2b7f48427b29b49413f2d7b8e31b0e2c791ce37  usb-validation-default/artifacts/Zhiyu.ino.bin
+
+Full repeated host regression after SDK/source recovery:
+PASS cold startup, verified deep, USB/RX history, 20s stable disconnect, millis rollover, all 9 mid-batch reconnects, final recheck, BAT RAW/OFF
+PASS battery rough & calibrated bands, hysteresis, saturation 3134, USB/charge, RTC cache and OFF retention
+PASS battery runtime default ON, no USB sampling, interval, RTC OFF, saturation, raw diagnostic rate
+PASS battery runtime default ON, no USB sampling, interval, RTC OFF, saturation, raw diagnostic rate
+PASS one-shot wake, held/bounced, staggered chord arbitration, short taps, millis wrap, down awake-only
+PASS CRC, deep-only retention, timer/EXT1 plausibility, cold reset and midnight, range
+PASS warm/deep continuity, power/brownout fail closed, rollback, explicit OFF, invalid time and host recovery, safety lock
+PASS sleep gating on USB, keys, valid time, confirmed current-minute frame, idle, grace and minimum interval
+PASS sleep policy tests
+..................
+----------------------------------------------------------------------
+Ran 18 tests in 0.006s
+
+OK
+STATUS epoch=0 valid=0 sleep=0 pref_known=0 pref=0 time_source=none blocked=pref-unknown host_pref_eligible=1
+STATUS epoch=0 valid=0 sleep=0 pref_known=0 pref=0 time_source=none blocked=pref-unknown host_pref_eligible=1
+STATUS epoch=0 valid=0 sleep=0 pref_known=0 pref=0 time_source=none blocked=pref-unknown host_pref_eligible=1
+STATUS epoch=0 valid=0 sleep=0 pref_known=0 pref=0 time_source=none blocked=pref-unknown host_pref_eligible=1
+maintenance: 384 render combinations PASS
+settings: 8 preference combinations, retention/corruption/safety gate, 16 renders PASS
+PASS: both menu page counters aligned within 1px of the left and right header labels.
+PASS: mixed-script optical centering, CJK/Date continuity, Latin-only grid label ink center, and four independent icon positions.
+PASS settings list navigation, read-only/action isolation, optional capabilities, bounded scrolling, back restoration, pairing actions, original display/maintenance values; 1034 render frames.
+PASS 1440 times, 366 dates, unset time. White/light/dark/black 33368/591/604/5437
+PASS page-aware partial: 260 same-page large updates, age/count bypass, identical transitions, settings subpages, home guards, gray and deep safeguards.
+6/6 groups PASS: dirty bytes, exact default full, awake two-bank sync and hibernate/reinit, periodic/opt-in/full, C2 disabled and test patterns, BUSY faults and clock wrap.
+PASS four-gray LUT, RAM polarity, snapshots, low-bit changes, mono recovery, test swatches and BUSY fault.
+<host-render>/face.pgm: OK
+PASS original and integrated stock defaults: 5 x 40,000 pixels exact
+BLE renderer 64 bounded fixtures passed
+Wi-Fi bounded credential parser PASS
+Wi-Fi runtime mock: physical window, RAM storage order, live link/IP, timeout, stop & ambiguous failure, no credential output PASS
+pairing: 6 groups PASS (disabled default, explicit confirmation, trusted single peer, expiry & downgrade, revoke/retry, solicitation)
+ANCS privacy: 7 groups PASS, including all 24 in-flight byte splits
+transport: 4 groups PASS (consent/bond/security, subscription order & fragmented allowlist, fail-closed/disconnect/stale callbacks, host-lost memory cleanup)
+PASS private-frame erase: visible/in-flight only, one latch, ordinary status unchanged, ACK and passkey

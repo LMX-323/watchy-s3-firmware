@@ -1,0 +1,55 @@
+# Final PR6 integration software evidence — device acceptance pending
+Exact remote baseline PR6: 949938877da7b37cfad626ee9139481518aeb150; PR5 8f9d50a10b94560ccbfb0c855e2d8b77984c7f27 is included by PR6. Source only; no hardware or flash access, no added private or vendor code, no GitHub write.
+Integrated independent source packages verified before copy: USB weather/ADC 5c4872227fe056dfa1f8f626e08170664c1b90e17c451421e641bbbe5cf6ced9; wrist PPG f48351a9e2ef5821b66ab959f4e49482090e8ef68c659c92768d9527a1f9c57c; step e0b1399a912a13e2be11dd99065c42d748787a9c22752c23fe04f8b9f92e80e6; final notification/temperature and battery icon 59d935929ce020c6a29e2b11720a6b93d5e083b9699e77a7b2ddb17835615b23. All changes applied to PR6 without overlap except regenerated scoped/global checksums; source integration fixes strictly support feature-off chip icon and unknown-battery presentation (no percentage fallback). Step private replay specifics redacted; independent four-runtime test excludes weather, whereas final test includes weather. Prior package checksums describe original independent packages, not this merged tree.
+Original v011 base ZIP 08241ef49f601ea4cc0a2391d6d15619fbad943cd60c886402e15d971401a372; MiteOS c133347aef9448abefb2ef005d660e6592de02c3; Adafruit GFX d4720987895bc49bdb38beb9d3e288de8bd59078. Four fresh actual stages (default, legacy stock, sensors no-weather, full) canonical 112 input manifest 2f0cfb91f4a607ce8b14bc5111140759722bd12f4c6d4ac3cff700eca9c6a851.
+Arduino CLI 1.3.1 / ESP32 core 3.3.5. FQBN esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,FlashMode=dio. Actual default/ALL fresh target builds below, no hardware burn. App binary digest is cloud build only, not a supplied binary; compare local intended app against readback.
+Full flags: --ble-runtime --wifi-runtime --steps-runtime --health-runtime --weather-runtime; generated C/C++ include flags are used, generated linker flags with all eight wrappers exactly. Default no optional flags; one existing NVS init wrapper.
+All five runtime owner ELF symbols: lab::bleOwner, wifiOwner, stepRuntime, healthRuntime, weatherRuntime. All seven link guard proof symbols lab::wifiNvsLinkGuard()::g1..g7 present; __wrap_nvs_flash_init and __wrap_nvs_open linked. Default ELF has no five owners; __wrap_nvs_flash_init retained.
+Actual all build:
+Sketch uses 1777587 bytes (56%) of program storage space. Maximum is 3145728 bytes.
+Global variables use 99236 bytes (30%) of dynamic memory, leaving 228444 bytes for local variables. Maximum is 327680 bytes.
+App size 1777888 bytes; SHA256 f3678b8e438db1b6c702d26138b69ed7bcdfa4f545456f2be1ab38a9b43e0298
+Actual default build:
+Sketch uses 814723 bytes (25%) of program storage space. Maximum is 3145728 bytes.
+Global variables use 54496 bytes (16%) of dynamic memory, leaving 273184 bytes for local variables. Maximum is 327680 bytes.
+App size 815024 bytes; SHA256 2322e4ab41a22d38dcf82f0fa923974995b498f720bc3f3579777c1f3cb0140a
+Independent USB/ADC repair target builds also passed (before combined overlay): full 1771875 flash/92852 RAM, default 811063/52944. Final combined targets above supersede these.
+Final host regression:
+PASS battery calibrated/rough bands, hysteresis, saturation, raw 12-bit diagnostic only, range narrowing, RTC OFF, USB history and mid-batch reconnect guard (all 9 positions), 20-second disconnect, millis rollover. Default and prior independent synthetic calibrated mock tests; no real ADC conversion verified.
+PASS sleep one-shot key/bounce/chord, CRC and warm/deep continuity, USB/time/ACK gates, power/brownout fail closed, verified deep only, no new wake.
+PASS 18 sync tool tests + 8 weather USB tool tests (DTR/RTS pre-open, time and ready state, idle checks, reset, identity, ACK loss/rejected, stale timestamp).
+PASS one-shot Settings confirm coalesced focus during BUSY, ACK sequencing, cancellation, timeout, pairing/WiFi safety.
+PASS privacy-frame multi-row/inflight erase; WiFi credential parser, RAM-only guarded runtime and fault lock.
+PASS PPG 8 runtime groups (wrist gain/filter, provenance/contact/correlation, motion, stop), 6 background groups; ANCS 8 privacy and 4 transport groups including all 24 inflight byte splits.
+PASS actual default renderer, maintenance, settings, alignment, date/time exhaustive and D67 four-gray, partial/transition, driver BUSY, wire bytes/polarity. Redesigned output PGM SHA256 bda627eb7c907e36cc8ace8762d1adfa9e3907815576927d2c37b2b3589cdb2a verified with pinned checksum.
+PASS original vs integrated stock: all 200,000 pixels exact outside intentionally redesigned radio/battery lane
+PASS exact PR6 notice rendering/navigation: both badges retain all temperature pixels, weather restore, five battery observations, 3 rows, 8-cache scroll, detail pagination, UID reorder/delete, disconnect and UTF-8
+maintenance: 384 render combinations PASS
+settings: 8 preference combinations, retention/corruption/safety gate, 16 renders PASS
+PASS: both menu page counters aligned within 1px of the left and right header labels.
+PASS: mixed-script optical centering, CJK/Date continuity, Latin-only grid label ink center, and four independent icon positions.
+PASS settings list navigation, read-only/action isolation, optional capabilities, bounded scrolling, back restoration, pairing actions, original display/maintenance values; 1034 render frames.
+PASS real UI entry Steps menu/start/stop, unknown vs measured zero, actual count, both primary faces omit unmarked partial data, show explicit sampled marker
+PASS actual Health UI entry, manual start/cancel, result ratio, invalid SpO2 hidden, stop-unverified screen
+PASS actual stock/rounded face weather rendering with simultaneous health/steps; icons and digits stay in weather lane.
+PASS exact PR6 notice rendering/navigation: both badges retain all temperature pixels, weather restore, five battery observations, 3 rows, 8-cache scroll, detail pagination, UID reorder/delete, disconnect and UTF-8
+BLE renderer 64 bounded fixtures passed
+PASS exact staged Settings identity/family, coalesced async ACK dispatch, privacy cancellation and original visible BLE token gate.
+PASS staged single motion bus, stable USB PPG gate, scheduler order/lease, weather deferral, stop and restart/deep guards, existing wake owner and linker flags
+walk30 30
+irreg30 28
+weak30 15
+slow30 22
+fast30 29
+short4 0
+short6 0
+short8 8
+short12 12
+DROP every5th 30 GAP 320ms 29
+PASS deterministic synthetic gait/short-walk/office/static/dropped-frame checks; weak/short limitations remain
+periodic 20s replay 36 steps
+PASS clocked 25Hz DRDY all 8 phases: 148-151/150 observations in six seconds; long-gap counted, no duplicate or phantom step
+PASS explicit RTC background modes, interval/continuous, bounded burst, untrusted reset, no background self-authorization
+PASS BMA422 ID-only gate, data ready, zero/unknown, cadence, shared motion, journal, cross-day, bounded stop, warm recovery and fault latch
+PASS actual cJSON weather parser: signed provider strings, complete document, malformed/oversize values, depth bound.
+Known software boundary: synthetic/host tests do not prove actual panel latency/ghosting, physical USB stability, iPhone ANCS, BMA422 sampling/accuracy, optical PPG validity, SpO2 calibration, ADC measurement, sleep current or battery life. Preview is enabled by default only for explicitly authenticated allowlisted local session, with manual off and robust clearing. User controls pairing; no personal notification content exported. No private office data exported, new sensor tests are synthetic; prior independent private regression results retained only as generalized PASS. See docs/combined-device-acceptance.md for pending real checks.

@@ -80,8 +80,8 @@ public:
 struct BleView {
   bool enabled=false,ready=false,challenge=false,trusted=false,fault=false;
   uint32_t token=0,number=0,serial=0,previewGeneration=0;
-  uint8_t phase=0,count=0;
-  watchy::Notification notes[4]{};
+  uint8_t phase=0,count=0;bool overflow=false;
+  watchy::Notification notes[watchy::NotificationCapacity]{};
 };
 class BleRuntime {
   enum class CommandKind:uint8_t {Start,Cancel,Accept,Reject,Forget};
@@ -98,19 +98,21 @@ class BleRuntime {
   static inline uint32_t serial=0,appliedPreview=0;
   // UI owns the requested generation; host owns transport and publishes the applied generation.
   // Every toggle invalidates the preceding content, including an off/on within one host tick.
-  static inline std::atomic<uint32_t> previewRequest{0};
+  static inline std::atomic<uint32_t> previewRequest{1}; // user permits local preview by default, only after authentication
+  static inline bool hostReady=false;
+  static inline BleView hostScratch{};
   static void clearText(BleView& v){for(auto& n:v.notes)memset(n.text,0,sizeof n.text);}
   static void clearStateText(watchy::State& state){for(auto& n:state.notifications)memset(n.text,0,sizeof n.text);}
-  void invalidatePreview(){previewRequest.store((previewRequest.load()+2u)&~1u);clearText(view_);}
+  void invalidatePreview(){previewRequest.fetch_add(2u);clearText(view_);}
   static uint8_t phase(PairingState s){return static_cast<uint8_t>(s);}
   static void publish(){
-    BleView v{};v.enabled=hostWanted;v.serial=++serial;v.previewGeneration=appliedPreview;
+    auto& v=hostScratch;v={};v.enabled=hostWanted;v.serial=++serial;v.previewGeneration=appliedPreview;
     if(pairing&&!hostLost.load()){
       auto& p=pairing->policy();v.phase=phase(p.state());v.trusted=p.trusted().valid();
       auto ch=p.challenge();v.challenge=ch.visible;v.token=ch.token;v.number=ch.number;
       if(hostWanted){if(auto*s=pairing->notifications()){
-        v.ready=true;auto& box=s->inbox();
-        for(size_t i=0;i<4&&i<box.count();++i){watchy_bridge::Note n{};if(!box.get(i,n))continue;
+        v.ready=true;auto& box=s->inbox();v.overflow=box.truncated()&&box.count()>=watchy::NotificationCapacity;
+        for(size_t i=0;i<watchy::NotificationCapacity&&i<box.count();++i){watchy_bridge::Note n{};if(!box.get(i,n))continue;
           auto& o=v.notes[v.count++];o.uid=n.uid;o.timestamp=n.unixSeconds;
           o.app=n.app==watchy_bridge::App::WeChat?watchy::NotificationApp::WeChat:
             n.app==watchy_bridge::App::QQ?watchy::NotificationApp::QQ:watchy::NotificationApp::ChatGPT;
@@ -138,10 +140,11 @@ class BleRuntime {
         }
       }
       const uint32_t requestedPreview=previewRequest.load();
-      if(requestedPreview!=appliedPreview){
+      const bool ready=hostWanted&&pairing->notifications()!=nullptr;
+      if(requestedPreview!=appliedPreview||hostReady!=ready){
         pairing->setPreview(false);
-        appliedPreview=requestedPreview;
-        if(hostWanted&&(requestedPreview&1u))pairing->setPreview(true);
+        appliedPreview=requestedPreview;hostReady=ready;
+        if(ready&&(requestedPreview&1u))pairing->setPreview(true);
       }
       pairing->poll();
       if(beginPending&&(pairing->policy().state()==PairingState::Off||pairing->policy().state()==PairingState::Cooldown)){
@@ -169,10 +172,12 @@ public:
   const BleView& view()const{return view_;}
   bool awakeRequired()const{return started||unsafe;}
   bool requested()const{return wanted;}
-  bool previewEnabled()const{return (previewRequest.load()&1u)!=0;}
+  bool previewPreferred()const{return (previewRequest.load()&1u)!=0;}
+  bool previewEnabled()const{return previewPreferred()&&wanted&&view_.ready&&!unsafe;}
   bool setPreview(bool enabled,watchy::State& state){
-    invalidatePreview();clearStateText(state);
-    if(enabled&&wanted&&view_.ready&&!unsafe)previewRequest.fetch_or(1u);
+    const uint32_t old=previewRequest.load();
+    previewRequest.store(((old+2u)&~1u)|(enabled?1u:0u));
+    clearText(view_);clearStateText(state);
     return previewEnabled();
   }
   bool observationKnown()const{return !unsafe&&(!started||sync.load());}
@@ -181,7 +186,7 @@ public:
     if(unsafe||started)return false;
     if(!requests)requests=xQueueCreate(8,sizeof(Command));if(!views)views=xQueueCreate(1,sizeof(BleView));
     if(!requests||!views)return false;
-    xQueueReset(requests);xQueueReset(views);view_={};invalidatePreview();appliedPreview=previewRequest.load();hostLost=false;sync=false;quiescent=false;
+    xQueueReset(requests);xQueueReset(views);view_={};invalidatePreview();appliedPreview=previewRequest.load();hostReady=false;hostLost=false;sync=false;quiescent=false;
     // If initialization fails, never assume the controller is stopped; remain awake until reboot.
     if(nimble_port_init()!=ESP_OK){unsafe=true;view_.fault=true;return false;}
     started=true;BleRamStore::clear();pairing=new(memory) NimblePairing();
@@ -203,10 +208,10 @@ public:
     if(started&&xQueueReceive(views,&v,0)==pdTRUE){
       // Only the app task ever accesses the UI State.
       if(!wanted){v.enabled=v.ready=v.challenge=false;v.count=0;memset(v.notes,0,sizeof(v.notes));}
-      if(!v.ready||v.fault){if(previewEnabled())invalidatePreview();}
-      if(!previewEnabled()||v.previewGeneration!=previewRequest.load())clearText(v);
+      if((!v.ready||v.fault)&&view_.ready)invalidatePreview();
+      if(!previewPreferred()||!v.ready||v.previewGeneration!=previewRequest.load())clearText(v);
       changed=view_.enabled!=v.enabled||view_.ready!=v.ready||view_.challenge!=v.challenge||view_.token!=v.token||
-        view_.number!=v.number||view_.phase!=v.phase||view_.count!=v.count||view_.fault!=v.fault||
+        view_.number!=v.number||view_.phase!=v.phase||view_.count!=v.count||view_.overflow!=v.overflow||view_.fault!=v.fault||
         memcmp(view_.notes,v.notes,sizeof(v.notes));
       view_=v;
       if(!view_.enabled)wanted=false;
@@ -222,9 +227,9 @@ public:
       }else unsafe=true;
     }
     bool connected=wanted&&view_.ready&&!unsafe;
-    if(!connected&&previewEnabled())invalidatePreview();
-    if(state.bleConnected!=connected||state.bleDesired!=wanted||state.notificationCount!=(connected?view_.count:0))changed=true;
-    state.bleConnected=connected;state.bleDesired=wanted;state.notificationCount=connected?view_.count:0;
+
+    if(state.bleConnected!=connected||state.bleDesired!=wanted||state.notificationCount!=(connected?view_.count:0)||state.notificationOverflow!=(connected&&view_.overflow))changed=true;
+    state.bleConnected=connected;state.bleDesired=wanted;state.notificationCount=connected?view_.count:0;state.notificationOverflow=connected&&view_.overflow;
     memset(state.notifications,0,sizeof(state.notifications));
     if(connected)memcpy(state.notifications,view_.notes,sizeof(state.notifications));
     return changed;

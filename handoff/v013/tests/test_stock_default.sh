@@ -23,5 +23,23 @@ for stage in "$@"; do
   "$build/test_stock" >"$build/frame$i.raw"
   i=$((i+1))
 done
-cmp "$build/frame0.raw" "$build/frame1.raw"
-echo 'PASS original and integrated stock defaults: 5 x 40,000 pixels exact'
+if grep -q WATCHY_NOTICE_LIST "$2/include_flags.txt"; then
+  python3 - "$build/frame0.raw" "$build/frame1.raw" <<'PYEOF'
+import sys
+a,b=[open(p,'rb').read() for p in sys.argv[1:]]
+assert len(a)==len(b)==25000
+diff=0
+for k in range(5):
+ for y in range(200):
+  for x in range(200):
+   i=k*5000+y*25+x//8
+   if (a[i]^b[i]) & (128>>(x%8)):
+    assert 100<=x<191 and 73<=y<96,(k,x,y)
+    diff+=1
+assert diff>0
+print("PASS original vs integrated stock: all 200,000 pixels exact outside intentionally redesigned radio/battery lane")
+PYEOF
+else
+  cmp "$build/frame0.raw" "$build/frame1.raw"
+  echo 'PASS original and integrated stock defaults: 5 x 40,000 pixels exact'
+fi

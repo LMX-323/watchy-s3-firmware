@@ -19,7 +19,7 @@ patch_transport(stage)
 # their temporary copies only. New tests independently verify default is off.
 p=stage/'transport_test.cpp'
 s=p.read_text().replace('void fetch(Session&s,Wire&w,uint8_t uid,const char* app,bool allowed){','void fetch(Session&s,Wire&w,uint8_t uid,const char* app,bool allowed){\n    s.setPreview(true);')
-p.write_text(s)
+p.write_text(s.replace("1,24,0,3,64,0","1,48,0,3,160,0"))
 PY
 for test in "$HERE/test_ancs_privacy.cpp" "$STAGED/transport_test.cpp"; do
   c++ -std=c++17 -Wall -Wextra -Werror -I"$STAGED" "$STAGED/watchy_bridge.cpp" "$STAGED/ancs_transport.cpp" "$test" -o "$STAGED/test"

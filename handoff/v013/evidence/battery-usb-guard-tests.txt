@@ -1,0 +1,16 @@
+BASE 2328496301c70456fa870afd14a149fbab581a46
+C++11 -Wall -Wextra -Werror, battery_mock Arduino + portable actual SleepRuntime guard
+PASS cold startup, verified deep, USB/RX history, 20s stable disconnect, millis rollover, all 9 mid-batch reconnects, final recheck, BAT RAW/OFF
+PASS battery runtime default ON, no USB sampling, interval, RTC OFF, saturation, raw diagnostic rate (default)
+PASS battery runtime default ON, no USB sampling, interval, RTC OFF, saturation, raw diagnostic rate (verified-calibration test flags)
+PASS one-shot wake, held/bounced, staggered chord arbitration, short taps, millis wrap, down awake-only
+PASS CRC, deep-only retention, timer/EXT1 plausibility, cold reset and midnight, range
+PASS warm/deep continuity, power/brownout fail closed, rollback, explicit OFF, invalid time and host recovery, safety lock
+PASS sleep gating on USB, keys, valid time, confirmed current-minute frame, idle, grace and minimum interval
+PASS sleep policy tests
+PASS battery rough & calibrated bands, hysteresis, saturation 3134, USB/charge, RTC cache and OFF retention
+PASS actual entry overlays BLE=False, WIFI=False, settings+refresh; live guard preserved
+PASS actual entry overlays BLE=True, WIFI=False, settings+refresh; live guard preserved
+PASS actual entry overlays BLE=False, WIFI=True, settings+refresh; live guard preserved
+PASS actual entry overlays BLE=True, WIFI=True, settings+refresh; live guard preserved
+No device access, flash, repository push, or target ESP32 compile in this stage (SDK absent after cloud reset); integrated target compile required.

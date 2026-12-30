@@ -60,12 +60,22 @@ inline uint32_t d67Crc32(const uint8_t *frame, bool wire=false) {
 // changing app data leave the identity unchanged. Legacy callers retain the
 // conservative watchface guardrails by default.
 enum class D67ViewScope : uint8_t { Legacy, Home, App, Pattern };
+enum class D67ViewFamily : uint8_t { None, Settings };
 struct D67View {
   D67ViewScope scope;
   uint8_t page, subpage;
+  D67ViewFamily family;
+  constexpr D67View(D67ViewScope s,uint8_t p,uint8_t sub,D67ViewFamily f=D67ViewFamily::None)
+     :scope(s),page(p),subpage(sub),family(f){}
   bool known() const { return scope != D67ViewScope::Legacy; }
   bool same(const D67View &other) const {
-    return scope==other.scope && page==other.page && subpage==other.subpage;
+    return scope==other.scope && page==other.page && subpage==other.subpage && family==other.family;
+  }
+  bool sameFamily(const D67View &other) const {
+    // Default-deny: only an explicitly classified Settings family may retain
+    // the optical baseline across subpages. Scope and actual app must match.
+    return scope==D67ViewScope::App && other.scope==scope && page==other.page &&
+      family==D67ViewFamily::Settings && other.family==family;
   }
 };
 
@@ -140,12 +150,15 @@ template<class IO, bool CanGray = true> class BasicD67Panel {
     if (edges && (!CanGray || allowPartial_)) return false;
     const bool gray = edges != nullptr;
     const bool transition = baseline_ && gray != displayedGray_;
-    // Never assume a new page occupies the same optical baseline, even if its
-    // pixels happen to be identical. Only completed ACK updates identity.
+    // Actual subpage identity and partial-refresh family are separate. Only
+    // black/white, retained RAM and an explicitly classified same family can
+    // bypass a page-change full refresh; mode/security/fault rules still win.
+    const bool sameFamily=baseline_ && allowPartial_ && ramSynced_ && !gray && !transition
+        && view.sameFamily(displayedView_);
     const bool pageTransition = baseline_ && (view.known() || displayedView_.known())
-        && !view.same(displayedView_);
+        && !view.same(displayedView_) && !sameFamily;
     const bool sameApp = baseline_ && view.scope==D67ViewScope::App
-        && view.same(displayedView_);
+        && (view.same(displayedView_) || sameFamily);
     D67Window changed = baseline_ && !transition ? d67DirtyWindow(displayed_, pixels) : d67FullWindow();
     if (CanGray && gray) {
       for (size_t i=0; i<D67FrameBytes; ++i) pendingLow_[i]=pixels[i]^edges[i];
@@ -153,6 +166,9 @@ template<class IO, bool CanGray = true> class BasicD67Panel {
         changed=d67FullWindow();
     }
     if (baseline_ && !changed.valid && !(forceFull || forceFullNext_ || pageTransition)) {
+      // Identical pixels are already visibly acknowledged: record the new
+      // logical target without rewriting trace_ (last *physical* transaction).
+      displayedView_=view;
       ++unchangedCount_;
       return true;
     }
@@ -161,7 +177,7 @@ template<class IO, bool CanGray = true> class BasicD67Panel {
       : !baseline_ ? "no-baseline" : pageTransition ? "page-transition"
       : forceFull || forceFullNext_ ? "forced"
       : !allowPartial_ ? "disabled" : !ramSynced_ ? "ram-unknown"
-      : sameApp ? "same-page"
+      : sameFamily&&!view.same(displayedView_) ? "same-family" : sameApp ? "same-page"
       : sinceFull_ >= MaxPartials ? "count-limit"
       : elapsed(now,lastFull_) >= MaxPartialAgeMs ? "age-limit"
       : changed.bytes()>MaxDirtyBytes ? "area-limit" : "dirty";
@@ -377,6 +393,7 @@ template<class IO, bool CanGray = true> class BasicD67Panel {
   const char *lastError() const { return lastError_; }
   D67Window lastWindow() const { return window_; }
   const D67Trace &lastTrace() const { return trace_; }
+  const D67View &displayedView() const { return displayedView_; } // valid only with hasFrame()
   Phase phase() const { return phase_; }
   IO &io() { return io_; }
 

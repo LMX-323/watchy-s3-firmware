@@ -1,0 +1,65 @@
+Final combined source based precise PR5 head 4e6cc87c813a5a864396ada7cfc9754a3bbcdd80 (existing PR5, do not create another). All exact independently reviewed packages restored from durable combined checkpoint after cloud reset; approved final change automatic PPG uses 20-second recent USB-host/RX stability guard (manual health unchanged). This final target was built anew after that change, NOT the earlier successful pre-change build. Exact final runtime checkpoint SHA256 b12d87bbe3912527da23d1b6879f077a9ed2593fa3c4c9ad7da9ef3f25bb7615. Independent USB package83ac4fe79890c06d0fe2b63d37b50ac5639ec8f002491b7bf1850122c471e81d, PPG96c41ea512f7d8a1b4f212c0223a46d3025c6f473bab6c6ac3e1673057cccfa8, steps c133d7e5c596e71c482fc0a6d6cf49955a8a7ac8a7c43afc6c1ad93cfe638aa4, weather b52f8cf32695e9444eb9c66a33fb48709573a1c2c4f3125e5383c5ff28411040, exact added weather UI tests d17735ac642ccfe47244127ff3f812707cc1b1d476d37fe3e15102e88657753c.
+Original v0.11 package SHA256 08241ef49f601ea4cc0a2391d6d15619fbad943cd60c886402e15d971401a372, MiteOS c133347aef9448abefb2ef005d660e6592de02c3, Adafruit GFX d4720987895bc49bdb38beb9d3e288de8bd59078, exact clean. Five stage combinations (full/default/stock/USB-only weather/no-weather sensors) canonical112 SHA2f0cfb91f4a607ce8b14bc5111140759722bd12f4c6d4ac3cff700eca9c6a851. Actual SDK Arduino CLI1.3.1/ESP32 core3.3.5, ESP32-S3 FQBN esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,FlashMode=dio. Full real build stage flags --ble-runtime --wifi-runtime --steps-runtime --health-runtime --weather-runtime, default no optional flags. All ELF five requested owners and seven NVS guard proof refs + active nvs_open/init wrappers; actual default none of the owners. Full generated link_flags.txt byte-identical wifi_link_flags.txt, eight wraps; previous negative omitted-wrapper proof in wifi-runtime.txt not rerun. No binary or protected seller code/user data in this package; no local PC access, true USB/device, live physical sensor measurement or GitHub writes. Actual hardware behavior/power/clinical accuracy still unverified. Local compiler path may change SHA, compare local intended app to actual app-only readback.
+Scheduler actual staged assertions confirm one SensorI2c, one step motion owner, PPG shared lease; healthBackgroundTick after step tick and before stepBackgroundTick, pauses only background step, not manual; PPG/step/weather/other owner gates inhibit manual RESTART/normal deep sleep while active/stop-unverified and keep existing RTC board-gated repair. Weather defers when continuous step/manual health active or radio busy and only uses existing connected wifi, USB weather can be delivered while Wi-Fi deferred. Normal results on next normal Home minute redraw, no extra normal dirty; safety fault/explicit interaction allowed. No extra wake API or timer; continuous explicit step mode holds awake and periodic sensor windows may prolong existing wake. PPG unknown override only verified 15/30 and explicit, step unknown override only low-duty5/15 explicit; known zero/power/USB PPG guard enforced. Face `~` sampled count never extrapolates. SpO2 unknown unless validated optical calibration (none provided), ratio diagnostic nonmedical. Weather unknown `--`, no chip fallback. Old image hash verified in no-weather sensors staging because weather-enabled blanks unknown glyph intentionally; separate actual full-stage weather and step/health render tests below. Actual weather provider reach from independent agent is not proof watch TLS works. Read docs/combined-device-acceptance.md before true-device operations; no unsupported physical or health claims.
+Actual final target outputs:
+final-combined-all
+Sketch uses 1771327 bytes (56%) of program storage space. Maximum is 3145728 bytes.
+Global variables use 92852 bytes (28%) of dynamic memory, leaving 234828 bytes for local variables. Maximum is 327680 bytes.
+App bytes: 1771632
+2343785186e299248e620f9805dfa6fd0ef4b917b38157070db43f941d4d4d0b  final-combined-all/artifacts/Zhiyu.ino.bin
+final-combined-default
+Sketch uses 810499 bytes (25%) of program storage space. Maximum is 3145728 bytes.
+Global variables use 52944 bytes (16%) of dynamic memory, leaving 274736 bytes for local variables. Maximum is 327680 bytes.
+App bytes: 810800
+8e8a95060a819de06aadb9b4dd9aa6f81d14ebf768445b9cb638905c23bc1315  final-combined-default/artifacts/Zhiyu.ino.bin
+
+Actual final repeated host regression:
+PASS cold startup, verified deep, USB/RX history, 20s stable disconnect, millis rollover, all 9 mid-batch reconnects, final recheck, BAT RAW/OFF
+PASS battery rough & calibrated bands, hysteresis, saturation 3134, USB/charge, RTC cache and OFF retention
+PASS battery runtime default ON, no USB sampling, interval, RTC OFF, saturation, raw diagnostic rate
+PASS battery runtime default ON, no USB sampling, interval, RTC OFF, saturation, raw diagnostic rate
+PASS one-shot wake, held/bounced, staggered chord arbitration, short taps, millis wrap, down awake-only
+PASS CRC, deep-only retention, timer/EXT1 plausibility, cold reset and midnight, range
+PASS warm/deep continuity, power/brownout fail closed, rollback, explicit OFF, invalid time and host recovery, safety lock
+PASS sleep gating on USB, keys, valid time, confirmed current-minute frame, idle, grace and minimum interval
+PASS sleep policy tests
+..................
+----------------------------------------------------------------------
+Ran 18 tests in 0.066s
+
+OK
+PASS PC weather mapping and exact serial acknowledged push/reject.
+STATUS epoch=0 valid=0 sleep=0 pref_known=0 pref=0 time_source=none blocked=pref-unknown host_pref_eligible=1
+STATUS epoch=0 valid=0 sleep=0 pref_known=0 pref=0 time_source=none blocked=pref-unknown host_pref_eligible=1
+STATUS epoch=0 valid=0 sleep=0 pref_known=0 pref=0 time_source=none blocked=pref-unknown host_pref_eligible=1
+STATUS epoch=0 valid=0 sleep=0 pref_known=0 pref=0 time_source=none blocked=pref-unknown host_pref_eligible=1
+maintenance: 384 render combinations PASS
+settings: 8 preference combinations, retention/corruption/safety gate, 16 renders PASS
+PASS: both menu page counters aligned within 1px of the left and right header labels.
+PASS: mixed-script optical centering, CJK/Date continuity, Latin-only grid label ink center, and four independent icon positions.
+PASS settings list navigation, read-only/action isolation, optional capabilities, bounded scrolling, back restoration, pairing actions, original display/maintenance values; 1034 render frames.
+PASS 1440 times, 366 dates, unset time. White/light/dark/black 33368/591/604/5437
+PASS page-aware partial: 260 same-page large updates, age/count bypass, identical transitions, settings subpages, home guards, gray and deep safeguards.
+6/6 groups PASS: dirty bytes, exact default full, awake two-bank sync and hibernate/reinit, periodic/opt-in/full, C2 disabled and test patterns, BUSY faults and clock wrap.
+PASS four-gray LUT, RAM polarity, snapshots, low-bit changes, mono recovery, test swatches and BUSY fault.
+<host-render>/face.pgm: OK
+PASS original and integrated stock defaults: 5 x 40,000 pixels exact
+BLE renderer 64 bounded fixtures passed
+Wi-Fi bounded credential parser PASS
+Wi-Fi runtime mock: physical window, RAM storage order, live link/IP, timeout, stop & ambiguous failure, no credential output PASS
+pairing: 6 groups PASS (disabled default, explicit confirmation, trusted single peer, expiry & downgrade, revoke/retry, solicitation)
+ANCS privacy: 7 groups PASS, including all 24 in-flight byte splits
+transport: 4 groups PASS (consent/bond/security, subscription order & fragmented allowlist, fail-closed/disconnect/stale callbacks, host-lost memory cleanup)
+PASS private-frame erase: visible/in-flight only, one latch, ordinary status unchanged, ACK and passkey
+periodic 20s replay 36 steps
+PASS explicit RTC background modes, interval/continuous, bounded burst, untrusted reset, no background self-authorization
+PASS BMA422 ID-only gate, data ready, zero/unknown, cadence, shared motion, journal, cross-day, bounded stop, warm recovery and fault latch
+PPG runtime: 6 groups PASS; physical provenance path mocked, 75 bpm synthetic pulse, SpO2 invalid absent calibration
+PPG background: 6 groups PASS (manual gate, no catch-up, deep RTC, freshness, off/corruption/clock)
+PASS weather provider mapping, short USB records, TTL, timestamp checks, RTC CRC/restore.
+PASS actual stock/rounded face weather rendering with simultaneous health/steps; icons and digits stay in weather lane.
+PASS real UI entry Steps menu/start/stop, unknown vs measured zero, actual count, both primary faces omit unmarked partial data, show explicit sampled marker
+PASS actual Health UI entry, manual start/cancel, result ratio, invalid SpO2 hidden, stop-unverified screen
+PASS actual cJSON weather parser: signed provider strings, complete document, malformed/oversize values, depth bound.
+PASS PC weather mapping and exact serial acknowledged push/reject.
+PASS staged single motion bus, stable USB PPG gate, scheduler order/lease, weather deferral, stop and restart/deep guards, existing wake owner and linker flags

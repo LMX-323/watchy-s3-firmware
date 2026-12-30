@@ -1,0 +1,2 @@
+PPG runtime: 6 groups PASS; physical provenance path mocked, 75 bpm synthetic pulse, SpO2 invalid absent calibration
+PPG background: 6 groups PASS (manual gate, no catch-up, deep RTC, freshness, off/corruption/clock)

@@ -1,0 +1,232 @@
+"""Health stage: source archive remains unchanged, explicit opt-in only."""
+from pathlib import Path
+import shutil
+
+def install(base, work, target):
+    for f in ('health.hpp','health.cpp'):
+        shutil.copy2(base/'extensions/health'/f,target/'src'/f)
+    def edit(p,a,b):
+        s=p.read_text()
+        if s.count(a)!=1:raise SystemExit('health source drift: '+str(p)+': '+a[:80])
+        p.write_text(s.replace(a,b))
+    # Existing quality gate remains unchanged. Explicit physical candidate HR
+    # is allowed for this experimental UI; physical SpO2 still requires actual
+    # validated calibration. Session's verified physical-start gate unchanged.
+    edit(target/'src/health.hpp','bool verifiedPhysical=false;', 'bool verifiedPhysical=false;\n    bool experimentalPhysical=false;')
+    edit(target/'src/health.cpp','(source==Source::Physical&&!p.verifiedPhysical))return out;',
+         '(source==Source::Physical&&!p.verifiedPhysical&&!p.experimentalPhysical))return out;')
+    ui=work/'dep_src/ui/mite_inspired/mite_ui.hpp'
+    edit(ui,'    uint16_t bpm=0;','    uint16_t bpm=0,ratioMilli=0;\n    uint8_t backgroundMinutes=0;bool backgroundVerified=false,cachedResult=false;uint16_t sampleAgeMinutes=0;')
+    zh=work/'dep_src/ui/mite_theme_zh/adapter.cpp'
+    edit(zh,'}else center(h.phase==HealthPhase::Result&&!ox?"血氧未验证":status,100,141,sm);',
+         '''}else if(h.phase==HealthPhase::Result&&!ox&&h.ratioMilli){
+  std::snprintf(b,sizeof b,"血氧未验证 R=%u.%03u",unsigned(h.ratioMilli/1000),unsigned(h.ratioMilli%1000));
+  center(b,100,141,sm);
+ }else center(h.phase==HealthPhase::Result&&!ox?"血氧未验证":status,100,141,sm);''')
+    edit(zh,' center("非医疗 仅参考",100,168,sm);', ''' if(h.backgroundVerified){
+  if(h.backgroundMinutes)std::snprintf(b,sizeof b,"BG %um / UP DN",unsigned(h.backgroundMinutes));
+  else std::snprintf(b,sizeof b,"BG OFF / UP DN");
+ }else std::snprintf(b,sizeof b,"BG LOCK");
+ if(h.cachedResult)std::snprintf(o,sizeof o,"%um",unsigned(h.sampleAgeMinutes));
+ else o[0]=0;
+ left(b,8,155,sm,184);if(o[0])right(o,192,155,sm,184);
+ center("非医疗 仅参考",100,171,sm);''')
+    return '-I'+str(target/'src')+' -DWATCHY_HEALTH_RUNTIME=1'
+
+def patch_entry(path):
+    # Run after steps overlay, since health shares StepRuntime for physical motion.
+    text=path.read_text()
+    def edit(a,b):
+        nonlocal text
+        if text.count(a)!=1:raise SystemExit('health entry drift: '+a[:100])
+        text=text.replace(a,b)
+    edit('#include "battery_runtime.hpp"','#include "battery_runtime.hpp"\n#include "ppg_runtime.hpp"\n#include "ppg_background.hpp"')
+    # Steps overlay supplies SensorI2c and StepRuntime declarations.
+    if 'StepRuntime stepRuntime(sensorBus,&rtcStepPower);' not in text:raise SystemExit('Health requires actual steps runtime and shared bus')
+    edit('StepRuntime stepRuntime(sensorBus,&rtcStepPower);','''StepRuntime stepRuntime(sensorBus,&rtcStepPower);
+RTC_NOINIT_ATTR PpgRetained rtcPpg;
+PpgRuntime<SensorI2c,StepRuntime> healthRuntime(sensorBus,stepRuntime,rtcPpg);
+RTC_NOINIT_ATTR ppgbg::Journal rtcPpgBackground;
+ppgbg::Schedule ppgSchedule;
+ppgbg::Sample healthMinuteSample{};
+uint64_t healthPublishedMinute=UINT64_MAX;
+bool healthBackgroundActive=false,healthManualActive=false,healthInteraction=false;
+uint32_t healthLastInteraction=0;''')
+    edit('void action(uint8_t mask){','''bool healthPowerSafe(){
+  return sleep.usbConnected()||!state.batteryBarsKnown||state.batteryBars>0;
+}
+bool healthAllowed(){
+  return enabled&&!renderFault&&!panel.fault()&&!patternMode&&healthPowerSafe()&&
+      (!stepRuntime.running()||stepRuntime.backgroundRunning())&&!stepRuntime.unsafe()
+#ifdef WATCHY_BLE_RUNTIME
+      &&!bleOwner.awakeRequired()
+#endif
+#ifdef WATCHY_WIFI_RUNTIME
+      &&!wifiOwner.awakeRequired()
+#endif
+      ;
+}
+bool healthBackgroundAllowed(){
+  return healthAllowed()&&ppgSchedule.batteryAllowed(!sleep.batteryUsbClear(),state.batteryBarsKnown,state.batteryBars)&&
+      sleep.timeValid()&&!holdActive()&&nav.state().page==mite::Page::Home&&
+      (!healthInteraction||uint32_t(millis()-healthLastInteraction)>=30000);
+}
+void saveHealthSchedule(){
+  const auto j=ppgSchedule.journal();
+  rtcPpgBackground.magic=0;
+  rtcPpgBackground.flags=j.flags;rtcPpgBackground.lastEpoch=j.lastEpoch;rtcPpgBackground.nextEpoch=j.nextEpoch;
+  rtcPpgBackground.resultEpoch=j.resultEpoch;rtcPpgBackground.bpm=j.bpm;
+  rtcPpgBackground.ratio=j.ratio;rtcPpgBackground.checksum=j.checksum;
+  rtcPpgBackground.magic=j.magic;
+}
+void restoreHealthSchedule(){
+  ppgSchedule.restore(rtcPpgBackground,esp_reset_reason()==ESP_RST_DEEPSLEEP&&sleep.restored()&&sleep.timeValid(),sleep.epoch());
+  saveHealthSchedule();
+}
+bool healthViewChanged(const mite::HealthView& a,const mite::HealthView& b){
+  return a.phase!=b.phase||a.signal!=b.signal||a.progressPct/25!=b.progressPct/25||
+    a.manualStartAllowed!=b.manualStartAllowed||a.sampleFresh!=b.sampleFresh||
+    a.heartRateValid!=b.heartRateValid||a.spo2Valid!=b.spo2Valid||a.stopRequired!=b.stopRequired||
+    a.bpm!=b.bpm||a.spo2Pct!=b.spo2Pct||a.ratioMilli!=b.ratioMilli||
+    a.backgroundMinutes!=b.backgroundMinutes||a.backgroundVerified!=b.backgroundVerified||
+    a.cachedResult!=b.cachedResult||a.sampleAgeMinutes!=b.sampleAgeMinutes;
+}
+void syncHealth(){
+  healthRuntime.availability(healthAllowed());
+  auto v=healthRuntime.view();
+  const auto page=nav.state().page;
+  // Suppress background progress/nav changes; only a fault with unverified
+  // shutdown may override the face. Background success becomes visible at the
+  // next ordinary minute refresh, never a special e-paper transaction.
+  if(!v.stopRequired&&(healthBackgroundActive||(page==mite::Page::Home&&ppgSchedule.interval()))){
+    v={};
+    if(healthMinuteSample.valid){
+      v.phase=mite::HealthPhase::Result;v.signal=mite::Signal::Good;v.sampleFresh=v.heartRateValid=true;
+      v.bpm=healthMinuteSample.bpm;v.ratioMilli=healthMinuteSample.ratio;
+      v.cachedResult=true;v.sampleAgeMinutes=healthMinuteSample.ageMinutes;
+    }
+    v.manualStartAllowed=healthAllowed()&&!healthRuntime.awakeRequired();
+  }else if(!v.stopRequired&&!healthManualActive&&page==mite::Page::Health&&ppgSchedule.interval()&&!v.sampleFresh){
+    const auto current=ppgSchedule.latest(sleep.epoch());
+    if(current.valid){
+      v.phase=mite::HealthPhase::Result;v.signal=mite::Signal::Good;v.sampleFresh=v.heartRateValid=true;
+      v.bpm=current.bpm;v.ratioMilli=current.ratio;v.cachedResult=true;v.sampleAgeMinutes=current.ageMinutes;
+    }
+  }
+  v.backgroundMinutes=ppgSchedule.interval();v.backgroundVerified=ppgSchedule.verified();
+  const auto old=peripherals.health;
+  const bool changed=healthViewChanged(old,v);
+  peripherals.health=v;
+  if(changed){
+    nav.reconcile(state,peripherals);
+    if(nav.state().page==mite::Page::Health||v.stopRequired||
+       (nav.state().page==mite::Page::Home&&(old.bpm!=v.bpm||old.sampleFresh!=v.sampleFresh||old.heartRateValid!=v.heartRateValid||old.spo2Valid!=v.spo2Valid)))dirty=true;
+  }
+}
+void stopHealthBackground(){
+  if(!healthBackgroundActive)return;
+  healthRuntime.cancel(millis());healthBackgroundActive=false;syncHealth();
+}
+bool healthConfigure(uint8_t minutes){
+  if(healthManualActive)return false;
+  if(healthBackgroundActive)stopHealthBackground();
+  if(!ppgSchedule.configure(minutes,sleep.epoch()))return false;
+  if(!minutes){healthMinuteSample={};healthRuntime.discardResult();}
+  saveHealthSchedule();syncHealth();return true;
+}
+bool beginHealthMeasurement(bool bg){
+  // Pause only a scheduled/continuous step owner, never an explicit manual session.
+  if(stepRuntime.running()&&stepRuntime.backgroundRunning())stepPauseBackground();
+  if(stepRuntime.running()||stepRuntime.unsafe()||!healthAllowed())return false;
+  const bool ok=healthRuntime.start(millis(),true);
+  healthBackgroundActive=bg&&ok;healthManualActive=!bg&&ok;
+  return ok;
+}
+void healthBackgroundTick(uint64_t epoch){
+  // Cache once per ordinary minute. UTC jumps backward/unknown invalidate the
+  // schedule and old result; forward jumps do not generate catch-up attempts.
+  const uint64_t minute=sleep.timeValid()?epoch/60u:UINT64_MAX;
+  if(minute!=healthPublishedMinute){
+    healthPublishedMinute=minute;ppgSchedule.observeClock(sleep.timeValid()?epoch:0);
+    ppgSchedule.expire(epoch);healthMinuteSample=ppgSchedule.latest(epoch);saveHealthSchedule();
+  }
+  if(healthRuntime.active()&&(patternMode||renderFault||panel.fault()||
+     (!healthBackgroundActive&&nav.state().page!=mite::Page::Health)))healthRuntime.cancel(millis());
+  if(healthBackgroundActive&&!healthBackgroundAllowed())stopHealthBackground();
+  healthRuntime.poll(millis(),healthBackgroundActive?healthBackgroundAllowed():healthAllowed());
+  if(!healthRuntime.active()&&(healthBackgroundActive||healthManualActive)){
+    const auto& v=healthRuntime.view();
+    if(!healthRuntime.awakeRequired()&&v.sampleFresh&&v.heartRateValid&&v.ratioMilli){
+      if(healthManualActive)ppgSchedule.verifyManual(epoch,v.bpm,v.ratioMilli,true);
+      ppgSchedule.accept(epoch,v.bpm,v.ratioMilli,true);saveHealthSchedule();
+    }
+    healthBackgroundActive=healthManualActive=false;
+  }
+  if(ppgSchedule.due(epoch)){
+    // Wait for the normal minute's frame ACK, but if resource/battery conditions
+    // fail consume this slot now. No retry, no new wake source.
+    const bool eligible=healthBackgroundAllowed()&&!healthRuntime.awakeRequired();
+    const bool frameReady=!dirty&&!panel.busy()&&!pendingPartial&&drawnRevision&&completedRevision==drawnRevision&&displayedEpoch/60u==epoch/60u;
+    if(!eligible||frameReady){
+      ppgSchedule.claim(epoch);saveHealthSchedule();
+      if(eligible&&frameReady)beginHealthMeasurement(true);
+    }
+  }
+  syncHealth();
+}
+void action(uint8_t mask){''')
+    edit('  Serial.printf("key dispatch mask=%u\\n",unsigned(mask));','''  healthInteraction=true;healthLastInteraction=millis();stopHealthBackground();
+  if(nav.state().page==mite::Page::Health&&(mask==4||mask==8)&&!healthRuntime.awakeRequired()&&
+     !dirty&&!panel.busy()&&drawnRevision&&completedRevision==drawnRevision){
+    const uint8_t old=ppgSchedule.interval();
+    const uint8_t next=!old&&mask==4?15:ppgbg::nextInterval(old,mask==4);
+    healthConfigure(next);dirty=true;return;
+  }
+  Serial.printf("key dispatch mask=%u\\n",unsigned(mask));''')
+    # Must see already-patched step intents. Append before common intent locked message
+    # in a separate if (steps may have intercepted its own intents).
+    anchor='  auto a=nav.dispatch(Button(__builtin_ctz(unsigned(mask))),state,peripherals);'
+    edit(anchor,anchor+'''
+  if(a.intent==mite::Intent::StartPpg){
+    // Only a physical key press, on the completed visible health screen.
+    if(!dirty&&!panel.busy()&&drawnRevision&&completedRevision==drawnRevision&&healthAllowed())
+      (void)beginHealthMeasurement(false);
+    syncHealth();dirty=true;return;
+  }
+  if(a.intent==mite::Intent::CancelPpg){
+    healthRuntime.cancel(millis());healthManualActive=false;syncHealth();dirty=true;return;
+  }''')
+    # Poll only in the existing awake loop; no new task/timer or wake sources.
+    edit('  stepRuntime.tick(epoch,millis());stepSync(epoch);','  stepRuntime.tick(epoch,millis());stepSync(epoch);\n  healthBackgroundTick(epoch);')
+    anchor='const bool idle=nav.state().page==mite::Page::Home&&!patternMode&&!holdActive()'
+    edit(anchor,anchor+'&&!healthRuntime.awakeRequired()')
+    # Prevent USB RESTART while exposed (batteryIdle is also the safe restart gate).
+    edit('bool batteryIdle(){\n  return enabled', 'bool batteryIdle(){\n  return !healthRuntime.awakeRequired()&&enabled')
+    edit('if(!enabled||renderFault||panel.fault()||panel.busy()||dirty||pendingPartial||patternMode||stepRuntime.awakeRequired()||!panel.prepareSleep())',
+         'if(healthRuntime.awakeRequired()||!enabled||renderFault||panel.fault()||panel.busy()||dirty||pendingPartial||patternMode||stepRuntime.awakeRequired()||!panel.prepareSleep())')
+    edit('  else if(!strcmp(b,"BAT RAW")){','''  else if(!strcmp(b,"HEALTH OFF")||!strcmp(b,"HEALTH BG OFF")){
+    stopHealthBackground();healthRuntime.cancel(millis());healthManualActive=false;healthConfigure(0);syncHealth();
+  }
+  else if(!strcmp(b,"HEALTH BG UNKNOWN ON")||!strcmp(b,"HEALTH BG UNKNOWN OFF")){
+    const bool on=!strcmp(b,"HEALTH BG UNKNOWN ON");
+    if(ppgSchedule.setAllowUnknownBattery(on)){saveHealthSchedule();Serial.println("HEALTH BG unknown battery override updated");}
+    else Serial.println("HEALTH BG unknown battery override rejected: verified manual and 15/30min interval required");
+  }
+  else if(!strcmp(b,"HEALTH BG 5")||!strcmp(b,"HEALTH BG 10")||!strcmp(b,"HEALTH BG 15")||!strcmp(b,"HEALTH BG 30")){
+    if(!healthConfigure(uint8_t(atoi(b+10))))Serial.println("HEALTH BG rejected: complete verified manual measurement first");
+    else Serial.println("HEALTH BG configured; ordinary minute wakes only");
+  }
+  else if(!strcmp(b,"BAT RAW")){''')
+    edit('  sleep.status();','''  sleep.status();
+  const auto& hv=healthRuntime.view();
+  Serial.printf("PPG phase=%u progress=%u fault=%u awake=%d shutdown_required=%d\\n",unsigned(hv.phase),unsigned(hv.progressPct),
+    unsigned(healthRuntime.failure()),healthRuntime.awakeRequired(),hv.stopRequired);
+  const auto& pd=healthRuntime.diagnostics();
+  Serial.printf("PPG Q adc=0x%02x gain_changed=%u motion_missing=%u motion_gate=%u low_red=%u low_ir=%u high_red=%u high_ir=%u accepted=%u resets=%u longest=%u quality=%u\\n",
+    unsigned(pd.adcConfig),unsigned(pd.gainChanged),unsigned(pd.motionMissing),unsigned(pd.motionGate),
+    unsigned(pd.lowRed),unsigned(pd.lowIr),unsigned(pd.highRed),unsigned(pd.highIr),unsigned(pd.accepted),
+    unsigned(pd.windowResets),unsigned(pd.longest),unsigned(pd.quality));
+  Serial.printf("PPG BG interval_min=%u manual_verified=%d awake_window=%d unknown_battery_allowed=%d\\n",unsigned(ppgSchedule.interval()),ppgSchedule.verified(),healthBackgroundActive,ppgSchedule.allowUnknownBattery());''')
+    edit('bool stepSafe(){return enabled', 'bool stepSafe(){return !healthRuntime.awakeRequired()&&enabled')
+    edit('  lab::restoreSteps();','  lab::restoreSteps();\n  if(lab::boardOK()){lab::healthRuntime.recover(millis());lab::restoreHealthSchedule();}')
+    path.write_text(text)

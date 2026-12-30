@@ -393,7 +393,14 @@ static void decodeFace(const char *src, const char *dest) {
   for(unsigned i=0;i<5000;++i) for(int bit=128;bit;bit>>=1)
     fputc((bw[i]&bit ? 85 : 0)+(red[i]&bit ? 170 : 0),out);
   assert(!fclose(out));
-  assert(p.lastTrace().wire24Crc==0x7c077f3d && p.lastTrace().wire26Crc==0x310970b5);
+  // Directly verify each emitted bit against framebuffer/edge polarity;
+  // fixture-specific image integrity is checked by the script's SHA256.
+  for(size_t i=0;i<f.size();++i){
+    assert(bw[i]==uint8_t(~(f[i]^edges[i])));
+    assert(red[i]==uint8_t(~f[i]));
+  }
+  assert(p.lastTrace().wire24Crc==lab::d67Crc32(bw.data()));
+  assert(p.lastTrace().wire26Crc==lab::d67Crc32(red.data()));
 }
 
 static void testsPagePolicy(){
@@ -471,7 +478,77 @@ static void testsPagePolicy(){
   puts("PASS page-aware partial: 260 same-page large updates, age/count bypass, identical transitions, settings subpages, home guards, gray and deep safeguards.");
 }
 
+
+static void testsSettingsFamily(){
+ using Scope=lab::D67ViewScope;using Family=lab::D67ViewFamily;
+ const lab::D67View menu{Scope::App,1,0},root{Scope::App,9,0,Family::Settings},
+   computer{Scope::App,9,1,Family::Settings},display{Scope::App,9,2,Family::Settings},
+   ble{Scope::App,9,3,Family::Settings},notes{Scope::App,3,0},
+   unclassified{Scope::App,9,4},badOtherApp{Scope::App,8,1,Family::Settings};
+ Panel p;Frame f{},edge{};assert(p.begin());p.partialEnabled(true);
+ assert(p.request(f.data(),false,nullptr,menu));finish(p);
+ assert(p.request(f.data(),false,nullptr,root));finish(p);
+ assert(p.fullCount()==2&&!strcmp(p.lastTrace().reason,"page-transition"));
+ f[0]^=1;assert(p.request(f.data(),false,nullptr,computer)&&p.busy());
+ // Until acknowledged the physical/logical baseline is the root, not the in-flight subpage.
+ assert(p.displayedView().same(root));
+ assert(!p.request(f.data(),false,nullptr,display));
+ finish(p);assert(p.partialCount()==1&&p.fullCount()==2&&p.displayedView().same(computer));
+ assert(p.lastTrace().view.same(computer)&&p.lastTrace().waveform==0xfc&&!strcmp(p.lastTrace().reason,"same-family"));
+ // An exact matching frame is already visible. Logical subpage ACK changes;
+ // physical trace remains on original frame, no RAM/activation operations.
+ auto commandCount=p.io().log.size();
+ assert(p.request(f.data(),false,nullptr,display)&&!p.busy());
+ assert(p.unchangedCount()==1&&p.io().log.size()==commandCount);
+ assert(p.displayedView().same(display)&&p.lastTrace().view.same(computer));
+ f.fill(0xff);p.io().clock+=Panel::MaxPartialAgeMs+1;
+ assert(p.request(f.data(),false,nullptr,root));finish(p);
+ assert(p.lastTrace().partial&&p.lastTrace().view.same(root)&&!strcmp(p.lastTrace().reason,"same-family"));
+ for(unsigned i=0;i<8;i++){f[0]^=1;assert(p.request(f.data(),false,nullptr,i%2?root:computer));finish(p);assert(p.lastTrace().partial);}
+ assert(p.fullCount()==2);
+ // Even identical Settings-family content must force full for explicit security erase.
+ assert(p.request(f.data(),true,nullptr,ble));finish(p);
+ assert(p.fullCount()==3&&!strcmp(p.lastTrace().reason,"forced")&&!p.lastTrace().partial);
+ p.forceFullNext();assert(p.request(f.data(),false,nullptr,root));finish(p);
+ assert(p.fullCount()==4&&!strcmp(p.lastTrace().reason,"forced"));
+ // Cross app, unclassified Settings subpage and misclassified different app: full.
+ assert(p.request(f.data(),false,nullptr,notes));finish(p);
+ assert(p.fullCount()==5&&!strcmp(p.lastTrace().reason,"page-transition"));
+ assert(p.request(f.data(),false,nullptr,root));finish(p);
+ assert(p.fullCount()==6);
+ assert(p.request(f.data(),false,nullptr,unclassified));finish(p);
+ assert(p.fullCount()==7);
+ assert(p.request(f.data(),false,nullptr,badOtherApp));finish(p);
+ assert(p.fullCount()==8);
+ assert(p.request(f.data(),false,nullptr,root));finish(p);
+ assert(p.fullCount()==9);
+ // No same-family exception if partial is off, even equal pixels.
+ p.partialEnabled(false);assert(p.request(f.data(),false,nullptr,computer));finish(p);
+ assert(p.fullCount()==10&&!p.lastTrace().partial);
+ assert(p.request(f.data(),false,nullptr,display));finish(p);
+ assert(p.fullCount()==11&&!p.lastTrace().partial);
+ // Gray transition full, no concurrent gray and partial, return gray to mono full.
+ assert(p.request(f.data(),false,edge.data(),root));finish(p);
+ assert(p.lastTrace().gray&&!p.lastTrace().partial);
+ p.partialEnabled(true);
+ assert(!p.request(f.data(),false,edge.data(),root));
+ assert(p.request(f.data(),false,nullptr,computer));finish(p);
+ assert(!p.lastTrace().partial&&!strcmp(p.lastTrace().reason,"leave-gray"));
+ assert(p.prepareSleep());assert(p.readyForSleep());
+ assert(p.request(f.data(),false,nullptr,root));finish(p);assert(!p.lastTrace().partial);
+ Panel wake;assert(wake.begin());wake.partialEnabled(true);
+ assert(wake.request(f.data(),false,nullptr,root));finish(wake);
+ assert(!wake.lastTrace().partial&&!strcmp(wake.lastTrace().reason,"no-baseline"));
+ // BUSY failure cannot acknowledge a new view or continue to accept frames.
+ wake.io().omitRefreshRise=true;f[0]^=1;
+ assert(wake.request(f.data(),false,nullptr,computer));finish(wake);
+ assert(wake.fault()&&!wake.hasFrame()&&!wake.lastTrace().acknowledged);
+ assert(!wake.request(f.data(),false,nullptr,root));
+ puts("PASS Settings family root/subpage/return, equal no-op, ACK identity, age/count/area, privacy/mode/gray/deep/disabled/fault.");
+}
+
 int main(int argc, char **argv) {
+  testsSettingsFamily();
   testsPagePolicy();
   testsWindows(); testsFirstFull(); testsPartial(); testsPeriodicAndOptIn(); testsRetainedBaselineAndPatterns(); testsFaultsAndWrap();
   puts("6/6 groups PASS: dirty bytes, exact default full, awake two-bank sync and hibernate/reinit, periodic/opt-in/full, C2 disabled and test patterns, BUSY faults and clock wrap.");

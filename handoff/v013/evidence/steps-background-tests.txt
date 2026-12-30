@@ -1,0 +1,9 @@
+BASE PR5 4e6cc87c813a5a864396ada7cfc9754a3bbcdd80
+periodic 20s replay 36 steps
+PASS explicit RTC background modes, interval/continuous, bounded burst, untrusted reset, no background self-authorization
+PASS BMA422 ID-only gate, data ready, zero/unknown, cadence, shared motion, journal, cross-day, bounded stop, warm recovery and fault latch
+PASS real UI entry Steps menu/start/stop, unknown vs measured zero, actual count, both primary faces omit unmarked partial data, show explicit sampled marker
+Pinned source/dep canonical 112 files SHA256 2f0cfb91f4a607ce8b14bc5111140759722bd12f4c6d4ac3cff700eca9c6a851
+No physical access, flash, GitHub write.
+Sketch uses 841827 bytes (26%) of program storage space. Maximum is 3145728 bytes.
+Global variables use 55016 bytes (16%) of dynamic memory, leaving 272664 bytes for local variables. Maximum is 327680 bytes.

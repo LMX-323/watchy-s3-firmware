@@ -18,6 +18,15 @@ inline Quality summarize(const uint16_t (&values)[Samples]){
   q.good=q.low>=AdcMinMv&&q.high<=AdcMaxMv&&q.high-q.low<=MaxSpreadMv;
   return q;
 }
+// Keep numerical diagnostic reason independent of the UI estimate; no
+// range widening or inferred charging/full battery based on a clipped ADC.
+inline const char* qualityReason(Quality q){
+  if(q.high>AdcMaxMv)return "adc-over-range";
+  if(q.low<AdcMinMv)return "adc-under-range";
+  if(q.high-q.low>MaxSpreadMv)return "adc-spread";
+  return q.good?"in-range":"invalid";
+}
+inline uint16_t boundedSample(uint32_t v){return v>UINT16_MAX?UINT16_MAX:uint16_t(v);}
 struct Calibration {
   int adcLow=0,adcHigh=0,cellLow=0,cellHigh=0,chargeActive=-1;
   bool valid() const {

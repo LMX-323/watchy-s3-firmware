@@ -8,7 +8,7 @@ def patch_entry(path: Path):
         if text.count(a)!=1:raise SystemExit('settings source drift: '+a[:100])
         text=text.replace(a,b)
     edit('#include "maintenance_view.hpp"','#include "maintenance_view.hpp"\n#include "settings_view.hpp"')
-    edit('uint8_t settingsPage=0;','SettingsList settingsList;')
+    edit('uint8_t settingsPage=0;','SettingsList settingsList;\nSettingsConfirmQueue settingsConfirm;')
     edit('state.charging=o.charging;\n  if(nav.state().page==mite::Page::Home)dirty=true;','state.charging=o.charging;\n  if(nav.state().page==mite::Page::Home || (nav.state().page==mite::Page::Settings&&settingsList.page()==SettingsPage::Battery))dirty=true;')
     edit('void status(){', '''SettingsData settingsData(){
   SettingsData d;d.pref=prefs;
@@ -19,7 +19,7 @@ def patch_entry(path: Path):
   d.caps.bluetooth=true;
   const auto& bv=bleOwner.view();
   d.bleEnabled=bv.enabled;d.bleReady=bv.ready;d.bleFault=bv.fault;d.bleChallenge=bv.challenge;
-  d.blePreview=blePreview;d.bleNumber=bv.number;
+  d.blePreview=bleOwner.previewPreferred();d.bleNumber=bv.number;
 #endif
 #ifdef WATCHY_WIFI_RUNTIME
   d.caps.wifi=true;d.wifiOn=wifiOwner.radioOn();d.wifiConnected=wifiOwner.connected();
@@ -35,8 +35,10 @@ void status(){''')
     if text.count(begin)!=1 or text.count(end)!=1:raise SystemExit('settings action boundary drift')
     a=text.index(begin);b=text.index(end,a)
     text=text[:a]+'''  if(nav.state().page==mite::Page::Settings){
-    if(!settingsKeyAllowed(mask,dirty,panel.busy(),drawnRevision,completedRevision))return;
     const auto data=settingsData();
+    if(mask!=1)settingsConfirm.cancel();
+    const bool ready=settingsKeyAllowed(1,dirty,panel.busy(),drawnRevision,completedRevision)&&!pendingPartial;
+    if(mask==1&&settingsConfirm.request(settingsList,data,ready,millis())!=SettingsConfirmQueue::Result::Execute)return;
     const auto intent=settingsList.press(mask,data);
     using I=SettingsIntent;
     if(intent!=I::Exit){
@@ -71,7 +73,7 @@ void status(){''')
         }
         forceFull=true;break;
       case I::BleForget:bleOwner.stop(true);forceFull=true;break;
-      case I::BlePreview:blePreview=bleOwner.setPreview(!blePreview,state);break;
+      case I::BlePreview:blePreview=bleOwner.setPreview(!bleOwner.previewPreferred(),state);break;
 #endif
 #ifdef WATCHY_WIFI_RUNTIME
       case I::WifiToggle:
@@ -89,7 +91,7 @@ void status(){''')
     }
   }
 '''+text[b:]
-    edit('    settingsPage=0;','    settingsList.reset();')
+    edit('    settingsPage=0;','    settingsConfirm.cancel();settingsList.reset();')
     begin='      else if(nav.state().page==mite::Page::Settings){'
     end='        r=renderMaintenance(maintenance(),frame);\n      }'
     if text.count(begin)!=1 or text.count(end)!=1:raise SystemExit('settings render boundary drift')
