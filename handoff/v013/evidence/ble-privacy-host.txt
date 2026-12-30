@@ -1,0 +1,2 @@
+ANCS privacy: 5 groups PASS, including all 24 in-flight byte splits
+transport: 4 groups PASS (consent/bond/security, subscription order & fragmented allowlist, fail-closed/disconnect/stale callbacks, host-lost memory cleanup)

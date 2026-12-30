@@ -1,0 +1,41 @@
+Final integration of PR4 e61e3befbc51c488b561a8085476cf2b38aa8df6 + BLE duplicate fix + three-bar battery UI. Actual cloud compile and host tests, no physical watch or user PC access, no firmware flash, no GitHub mutations. Prior integrated-candidate.txt is earlier evidence, not this build.
+Exact BLE source package SHA256 367737c6dbe9dcbf707f062aa344f1b6b4cf2ae7837b303ae870db9e41cc0521; battery source package SHA256 a8722b13737c00e128aa179f151a2f8cd95bdd73a6bf42c81030ed9d27d9f6ab. Both verified exact overlay files; original v0.11 ZIP SHA256 08241ef49f601ea4cc0a2391d6d15619fbad943cd60c886402e15d971401a372. All three stages verified canonical 112-file manifest 2f0cfb91f4a607ce8b14bc5111140759722bd12f4c6d4ac3cff700eca9c6a851, MiteOS c133347aef9448abefb2ef005d660e6592de02c3, Adafruit-GFX d4720987895bc49bdb38beb9d3e288de8bd59078.
+Toolchain Arduino CLI 1.3.1, esp32 3.3.5, FQBN esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,FlashMode=dio. Use stage_v013.py --ble-runtime --wifi-runtime for all-feature candidate, default flags for radio-free default. Both builds used generated include_flags.txt and link_flags.txt intact. Compile PASS all-feature flash 1523731/3145728 B (48%), static RAM 84796/327680 B (25%); app 1524032 B SHA256 8fb5075e132ac01e48a36eeb8679bec846304c71a237ad2febc6fba7aa72926e. Default flash 810159/3145728 B (25%), static RAM 52944/327680 B (16%); app 810464 B SHA256 1c17d175eab57a62f64eb8339c594d044e474efb5594a1cf146c93ca3221fde3. Local compile hashes may differ by path/environment; compare local intended app hash with actual app-only readback.
+All-feature link flags byte-identical to generated wifi_link_flags.txt, eight wrappers: nvs_flash_init, nvs_open, nvs_open_from_partition, nvs_flash_init_partition, nvs_flash_init_partition_ptr, nvs_flash_erase, nvs_flash_erase_partition, nvs_flash_erase_partition_ptr. Actual ELF confirms __wrap_nvs_flash_init and __wrap_nvs_open active, g1..g7 volatile proof references, both BLE/Wi-Fi owners. Default ELF no radio owners or privacy-frame guard. Previously verified negative omitted-wrapper build in prior wifi-runtime.txt; not rerun here. Physical NVS preservation still requires readback.
+Both faces: 0 through 3 bar pixel masks each exact at [156,184)x[79,90); '?' differs only within existing outline [151,188)x[74,95). Original default unknown pixels exact, no unrelated rectangle changes. 3 bars are host simulated; seller provisional ratio and conservative <=3000mV ADC bound cannot support highest 4V estimate when uncalibrated. Device raw 3134mV is out of valid range and must remain '?' distinct from empty. Known charge polarity only after actual verification; no percentage or full charge claim. BAT RAW diagnostic on healthy idle/USB, BAT OFF disables automatic reads; do not enter fake calibration.
+Full final host output below. BLE duplicate and genuinely changed update fixtures contained in 7 privacy groups, preserve all 24 in-flight response splits, transport and one-time optical safety erase. No private message bodies, secrets, device addresses, internal thread IDs, or binaries packaged.
+maintenance: 384 render combinations PASS
+settings: 8 preference combinations, retention/corruption/safety gate, 16 renders PASS
+PASS: both menu page counters aligned within 1px of the left and right header labels.
+PASS: mixed-script optical centering, CJK/Date continuity, Latin-only grid label ink center, and four independent icon positions.
+PASS settings list navigation, read-only/action isolation, optional capabilities, bounded scrolling, back restoration, pairing actions, original display/maintenance values; 1034 render frames.
+PASS 1440 times, 366 dates, unset time. White/light/dark/black 33368/591/604/5437
+PASS page-aware partial: 260 same-page large updates, age/count bypass, identical transitions, settings subpages, home guards, gray and deep safeguards.
+6/6 groups PASS: dirty bytes, exact default full, awake two-bank sync and hibernate/reinit, periodic/opt-in/full, C2 disabled and test patterns, BUSY faults and clock wrap.
+PASS four-gray LUT, RAM polarity, snapshots, low-bit changes, mono recovery, test swatches and BUSY fault.
+<host-render>/face.pgm: OK
+PASS original and integrated stock defaults: 5 x 40,000 pixels exact
+BLE renderer 64 bounded fixtures passed
+PASS one-shot wake, held/bounced, staggered chord arbitration, short taps, millis wrap, down awake-only
+PASS CRC, deep-only retention, timer/EXT1 plausibility, cold reset and midnight, range
+PASS warm/deep continuity, power/brownout fail closed, rollback, explicit OFF, invalid time and host recovery, safety lock
+PASS sleep gating on USB, keys, valid time, confirmed current-minute frame, idle, grace and minimum interval
+PASS sleep policy tests
+..................
+----------------------------------------------------------------------
+Ran 18 tests in 0.008s
+
+OK
+STATUS epoch=0 valid=0 sleep=0 pref_known=0 pref=0 time_source=none blocked=pref-unknown host_pref_eligible=1
+STATUS epoch=0 valid=0 sleep=0 pref_known=0 pref=0 time_source=none blocked=pref-unknown host_pref_eligible=1
+STATUS epoch=0 valid=0 sleep=0 pref_known=0 pref=0 time_source=none blocked=pref-unknown host_pref_eligible=1
+STATUS epoch=0 valid=0 sleep=0 pref_known=0 pref=0 time_source=none blocked=pref-unknown host_pref_eligible=1
+PASS battery rough & calibrated bands, hysteresis, saturation 3134, USB/charge, RTC cache and OFF retention
+PASS battery runtime default ON, no USB sampling, interval, RTC OFF, saturation, raw diagnostic rate
+PASS battery runtime default ON, no USB sampling, interval, RTC OFF, saturation, raw diagnostic rate
+Wi-Fi bounded credential parser PASS
+Wi-Fi runtime mock: physical window, RAM storage order, live link/IP, timeout, stop & ambiguous failure, no credential output PASS
+pairing: 6 groups PASS (disabled default, explicit confirmation, trusted single peer, expiry & downgrade, revoke/retry, solicitation)
+ANCS privacy: 7 groups PASS, including all 24 in-flight byte splits
+transport: 4 groups PASS (consent/bond/security, subscription order & fragmented allowlist, fail-closed/disconnect/stale callbacks, host-lost memory cleanup)
+PASS private-frame erase: visible/in-flight only, one latch, ordinary status unchanged, ACK and passkey

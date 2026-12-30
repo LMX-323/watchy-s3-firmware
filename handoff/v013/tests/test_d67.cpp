@@ -396,7 +396,83 @@ static void decodeFace(const char *src, const char *dest) {
   assert(p.lastTrace().wire24Crc==0x7c077f3d && p.lastTrace().wire26Crc==0x310970b5);
 }
 
+static void testsPagePolicy(){
+  const lab::D67View menu{lab::D67ViewScope::App,1,0},
+      settings{lab::D67ViewScope::App,9,0}, sub{lab::D67ViewScope::App,9,1},
+      home{lab::D67ViewScope::Home,0,0};
+  Panel p;
+  Frame f{};
+  assert(p.begin());p.partialEnabled(true);
+  assert(p.request(f.data(),false,nullptr,menu));finish(p);
+  assert(p.fullCount()==1&&p.controllerRamSynced());
+  for(unsigned i=1;i<=260;++i){
+    // Full-area inversion models large reverse-selection / same-list paging.
+    f.fill(i&1?0xff:0);
+    if(i==6)p.io().clock+=Panel::MaxPartialAgeMs+1;
+    assert(p.request(f.data(),false,nullptr,menu));finish(p);
+    assert(p.fullCount()==1&&p.partialCount()==i);
+    assert(p.lastTrace().partial&&p.lastTrace().partialSinceFull==i);
+    assert(!strcmp(p.lastTrace().reason,"same-page"));
+  }
+  assert(p.request(f.data(),false,nullptr,menu)&&!p.busy());
+  assert(p.unchangedCount()==1);
+  // Even identical pixels on a different actual page require one target full.
+  assert(p.request(f.data(),false,nullptr,settings)&&p.busy());finish(p);
+  assert(p.fullCount()==2&&!strcmp(p.lastTrace().reason,"page-transition"));
+  f[0]^=1;
+  assert(p.request(f.data(),false,nullptr,settings));finish(p);
+  assert(p.fullCount()==2&&p.lastTrace().partial);
+  assert(p.request(f.data(),false,nullptr,sub));finish(p);
+  assert(p.fullCount()==3&&!strcmp(p.lastTrace().reason,"page-transition"));
+  assert(p.request(f.data(),false,nullptr,sub)&&!p.busy());
+  f[0]^=1;
+  assert(p.request(f.data(),false,nullptr,sub));finish(p);
+  assert(p.lastTrace().partial);
+  assert(p.request(f.data(),false,nullptr,settings));finish(p);
+  assert(p.fullCount()==4);
+  assert(p.request(f.data(),false,nullptr,home));finish(p);
+  assert(p.fullCount()==5);
+  // Home retains existing count, age, area limits.
+  for(unsigned i=0;i<Panel::MaxPartials;++i){
+    f[0]^=1;
+    assert(p.request(f.data(),false,nullptr,home));finish(p);
+    assert(p.lastTrace().partial);
+  }
+  f[0]^=1;
+  assert(p.request(f.data(),false,nullptr,home));finish(p);
+  assert(p.fullCount()==6&&!strcmp(p.lastTrace().reason,"count-limit"));
+  p.io().clock+=Panel::MaxPartialAgeMs+1; f[0]^=1;
+  assert(p.request(f.data(),false,nullptr,home));finish(p);
+  assert(!strcmp(p.lastTrace().reason,"age-limit"));
+  f.fill(0xff);
+  assert(p.request(f.data(),false,nullptr,home));finish(p);
+  assert(!strcmp(p.lastTrace().reason,"area-limit"));
+  // Mode changes cannot use the same-page exception. Gray cannot be mixed
+  // with partial, and post-hibernate RAM must be fully rebuilt.
+  assert(p.request(f.data(),false,nullptr,menu));finish(p);
+  Frame edge{};
+  assert(!p.request(f.data(),false,edge.data(),menu));
+  p.partialEnabled(false);
+  assert(p.request(f.data(),false,edge.data(),menu));finish(p);
+  assert(p.lastTrace().gray&&!p.lastTrace().partial);
+  p.partialEnabled(true);
+  assert(p.request(f.data(),false,nullptr,menu));finish(p);
+  assert(!p.lastTrace().partial&&!strcmp(p.lastTrace().reason,"leave-gray"));
+  assert(p.prepareSleep());
+  assert(p.readyForSleep());
+  f[0]^=1;
+  assert(p.request(f.data(),false,nullptr,menu));finish(p);
+  assert(!p.lastTrace().partial&&!strcmp(p.lastTrace().reason,"ram-unknown"));
+  // Fresh MCU after deep sleep has no trusted baseline/identity.
+  Panel wake;
+  assert(wake.begin());wake.partialEnabled(true);
+  assert(wake.request(f.data(),false,nullptr,menu));finish(wake);
+  assert(wake.fullCount()==1&&!strcmp(wake.lastTrace().reason,"no-baseline"));
+  puts("PASS page-aware partial: 260 same-page large updates, age/count bypass, identical transitions, settings subpages, home guards, gray and deep safeguards.");
+}
+
 int main(int argc, char **argv) {
+  testsPagePolicy();
   testsWindows(); testsFirstFull(); testsPartial(); testsPeriodicAndOptIn(); testsRetainedBaselineAndPatterns(); testsFaultsAndWrap();
   puts("6/6 groups PASS: dirty bytes, exact default full, awake two-bank sync and hibernate/reinit, periodic/opt-in/full, C2 disabled and test patterns, BUSY faults and clock wrap.");
   testsFourGray();

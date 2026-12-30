@@ -1,0 +1,5 @@
+PREVIOUS BUILD EVIDENCE; this checkpoint is NOT ready for flash/publish pending BLE privacy fix and final rebuild.
+Base 7639e6eab32357914b289d9e3882314f25ee739b; BLE 00004972d99c772ccc942d0567883a7453bd6053 and battery 879dea14d824e459c9add5936c12f4efa48e02ab. Prior tested source overlays same component files, before cloud reset.
+Pinned 112-file canonical base manifest 2f0cfb91f4a607ce8b14bc5111140759722bd12f4c6d4ac3cff700eca9c6a851.
+Arduino CLI 1.3.1/core 3.3.5: previous all-feature target program 1520967 B, RAM 84748 B, app 1521280 B SHA256 df86eec13fa0cebc7e4966e200fdfb272de65235e553b445cfc70a22bfc10215. Previous default program 808799 B / RAM 52936 B app 809104 B SHA256 65ee52463c64855673942c41fd627c9c7dec7d545269aca6499c1d762f01fed7; radio owner symbols absent. 
+Previous host PASS: five stock-default frame samples (200000 pixels), 1034 settings, 384 maintenance, 16 display settings, 1440 times/366 dates, page-aware 260 same-page partials + D67 original tests and gray sample; 64 BLE renderer, 6 pairing, 4 ANCS; battery mock both configs; WiFi parser/runtime; RTC sleep and 18 USB tests. Re-run after privacy fix.

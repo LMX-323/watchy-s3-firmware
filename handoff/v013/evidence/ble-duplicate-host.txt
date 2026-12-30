@@ -1,0 +1,5 @@
+Baseline e61e3befbc51c488b561a8085476cf2b38aa8df6
+New duplicate regression failed before fix: expected prior nonempty same-UID preview after AppIdentifier response.
+ANCS privacy: 7 groups PASS, including all 24 in-flight byte splits
+transport: 4 groups PASS (consent/bond/security, subscription order & fragmented allowlist, fail-closed/disconnect/stale callbacks, host-lost memory cleanup)
+Physical ANCS/refresh validation required. No flash or Git push.

@@ -6,6 +6,7 @@
 #include "d67_panel.hpp"
 #include "sleep_runtime.hpp"
 #include "maintenance_view.hpp"
+#include "battery_runtime.hpp"
 #ifdef WATCHY_D67_FACE_D
 #include "ui/mite_theme_stockface/coverage.hpp"
 #endif
@@ -24,6 +25,8 @@ mite::Peripherals peripherals;  // no physical peripheral authorizations in v0.1
 hal::Frame frame;
 D67Panel panel;
 SleepRuntime sleep;
+battery::Runtime batteryRuntime;
+RTC_NOINIT_ATTR battery::Journal rtcBattery;
 bool enabled=false,renderFault=false,dirty=true,forceFull=true,wasBusy=false;
 bool pendingPartial=false,partialRequested=false;
 bool patternMode=false;
@@ -155,9 +158,38 @@ void action(uint8_t mask){
   if(a.intent!=mite::Intent::None)Serial.println("intent locked");
   dirty=true;
 }
+bool batteryIdle(){
+  return enabled&&!renderFault&&!panel.fault()&&!panel.busy()&&!dirty&&!pendingPartial&&!patternMode&&completedRevision==drawnRevision&&drawnRevision;
+}
+void applyBattery(battery::Observation o){
+  if(state.batteryBarsKnown==o.known&&state.batteryBars==o.bars&&state.chargingKnown==o.chargeKnown&&state.charging==o.charging)return;
+  state.batteryBarsKnown=o.known;state.batteryBars=o.bars;state.chargingKnown=o.chargeKnown;state.charging=o.charging;
+  if(nav.state().page==mite::Page::Home)dirty=true;
+}
+void saveBatteryJournal(){
+  const auto j=batteryRuntime.journal();
+  rtcBattery.magic=0;rtcBattery.sampleEpoch=j.sampleEpoch;rtcBattery.calibration=j.calibration;
+  rtcBattery.flags=j.flags;rtcBattery.bars=j.bars;rtcBattery.checksum=j.checksum;rtcBattery.complement=j.complement;
+  rtcBattery.magic=j.magic;
+}
+void restoreBattery(){
+  const auto reset=esp_reset_reason();
+  const bool deep=reset==ESP_RST_DEEPSLEEP&&sleep.restored();
+  const bool warm=(reset==ESP_RST_SW||reset==ESP_RST_INT_WDT||reset==ESP_RST_TASK_WDT||reset==ESP_RST_WDT)&&sleep.timeValid();
+  const auto o=batteryRuntime.restore(rtcBattery,deep||warm,deep,sleep.epoch(),sleep.usbConnected());
+  saveBatteryJournal();applyBattery(o);
+}
 void commandLine(const char* b){
   sleep.activity();
   if(!strcmp(b,"D67"))arm();
+  else if(!strcmp(b,"BAT RAW")){
+    if(!batteryIdle()||!batteryRuntime.raw(millis(),sleep.usbConnected()))Serial.println("BAT RAW rejected: wait for healthy idle frame and rate limit");
+  }
+  else if(!strcmp(b,"BAT ON")){
+    if(!batteryIdle()||!batteryRuntime.start())Serial.println("BAT ON rejected: healthy idle frame required");
+    else {saveBatteryJournal();Serial.println("BAT ON: rough voltage bars, not measured SOC; retained in verified RTC");}
+  }
+  else if(!strcmp(b,"BAT OFF")){batteryRuntime.stop();saveBatteryJournal();applyBattery(battery::Observation{});Serial.println("BAT OFF");}
   else if(!strcmp(b,"REFRESH")){dirty=true;forceFull=true;}
   else if(!strcmp(b,"HOME")){if(patternMode)forceFull=true;patternMode=false;
 #ifdef WATCHY_DISPLAY_SETTINGS
@@ -279,6 +311,15 @@ void tick(){
       panel.partialEnabled(partialRequested&&!grayEnabled);pendingPartial=false;
       Serial.printf("D67 experimental partial=%d C2=disabled\n",partialRequested);
     }
+    // Sample only in acknowledged idle state, never during a screen operation.
+    if(batteryIdle()){
+      battery::Observation observed;
+      const bool usb=sleep.usbConnected();
+      // Fail closed if USB appears between 60-second samples.
+      if(usb&&(state.batteryBarsKnown||(batteryRuntime.journal().flags&2u))){batteryRuntime.invalidateCache();saveBatteryJournal();applyBattery(battery::Observation{});}
+      if(batteryRuntime.clockInvalid(epoch)){batteryRuntime.invalidateTime();saveBatteryJournal();applyBattery(battery::Observation{});}
+      if(batteryRuntime.poll(millis(),epoch,usb,observed)){saveBatteryJournal();applyBattery(observed);}
+    }
     if(!renderFault&&!panel.fault()&&!panel.busy()&&dirty&&esp_timer_get_time()>=nextDraw){
       // Never publish a frame until the real refresh transaction completes successfully.
       mite::Options options;options.utcOffsetSeconds=8*3600;
@@ -329,6 +370,7 @@ void tick(){
 void setup(){
   Serial.begin(115200);
   lab::sleep.begin();
+  lab::restoreBattery();
 #ifdef WATCHY_DISPLAY_SETTINGS
   lab::restoreDisplay();
 #endif

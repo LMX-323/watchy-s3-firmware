@@ -26,6 +26,8 @@ done
 if grep -q WATCHY_DISPLAY_SETTINGS "$stage/include_flags.txt"; then
   g++ "${flags[@]}" "$tests/test_alignment.cpp" "$build"/*.o -Wl,--gc-sections -o "$build/test_alignment"
   "$build/test_alignment"
+  g++ "${flags[@]}" "$tests/test_settings_list.cpp" "$build"/*.o -Wl,--gc-sections -o "$build/test_settings_list"
+  "$build/test_settings_list"
 fi
 "$build/test_face_d" "$build/input.raw"
 g++ -std=c++17 -Wall -Wextra -Werror "$tests/test_d67.cpp" -o "$build/test_d67"

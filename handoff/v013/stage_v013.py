@@ -10,7 +10,11 @@ a.add_argument('--work',type=P,required=True,help='new empty output directory')
 a.add_argument('--entry',type=P,default=P(__file__).resolve().parent/'Zhiyu')
 a.add_argument('--face', choices=('stock', 'd', 'integrated'), default='integrated',
                help='integrated: optional rounded face and refresh settings; stock: legacy; d: legacy experiment')
+a.add_argument('--ble-runtime',action='store_true',help='compile guarded real BLE/ANCS candidate, radio starts OFF')
+a.add_argument('--wifi-runtime',action='store_true',help='compile guarded real WiFi candidate, radio starts OFF')
 args=a.parse_args()
+if (args.ble_runtime or args.wifi_runtime) and args.face!='integrated':
+    raise SystemExit('Real radio candidates require --face integrated')
 for key in ['base','mite','gfx','work','entry']:setattr(args,key,getattr(args,key).resolve())
 if args.work.exists(): raise SystemExit('work directory must not exist; retain previous build')
 args.work.mkdir(parents=True)
@@ -68,7 +72,26 @@ if args.face != 'stock':
     if args.face == 'integrated':
         from ui_alignment.stage_alignment import install as install_alignment
         install_alignment(args.work/'dep_src')
+from battery.stage_battery import install as install_battery
+install_battery(args.work/'dep_src')
+if args.ble_runtime:
+    from ble.stage_ble import install as install_ble, patch_entry as patch_ble_entry
+    flags += ' '+install_ble(args.base,args.work,target)
+    patch_ble_entry(target/'Zhiyu.ino')
+if args.wifi_runtime:
+    from wifi.stage_wifi import install as install_wifi, patch_entry as patch_wifi_entry
+    flags += ' '+install_wifi(target)
+    patch_wifi_entry(target/'Zhiyu.ino')
+if args.face == 'integrated':
+    from settings.stage_settings import patch_entry as patch_settings_entry
+    patch_settings_entry(target/'Zhiyu.ino')
+    # Refresh policy must see the final navigation/settings/radio entry.
+    from refresh.stage_refresh import patch_entry as patch_refresh_entry
+    patch_refresh_entry(target/'Zhiyu.ino')
+link_flags=(args.work/'wifi_link_flags.txt').read_text(encoding='utf-8') if args.wifi_runtime else '-Wl,--wrap=nvs_flash_init'
+(args.work/'link_flags.txt').write_text(link_flags,encoding='utf-8')
 (args.work/'include_flags.txt').write_text(flags,encoding='utf-8')
 print('TARGET',target)
 print('FLAGS',flags)
+print('LINK_FLAGS',link_flags)
 print('No host patch, SDK or firmware flash applied.')
