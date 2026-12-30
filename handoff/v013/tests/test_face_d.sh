@@ -23,6 +23,10 @@ for test in test_face_d test_maintenance test_display_settings; do
 done
 "$build/test_maintenance"
 "$build/test_display_settings"
+if grep -q WATCHY_DISPLAY_SETTINGS "$stage/include_flags.txt"; then
+  g++ "${flags[@]}" "$tests/test_alignment.cpp" "$build"/*.o -Wl,--gc-sections -o "$build/test_alignment"
+  "$build/test_alignment"
+fi
 "$build/test_face_d" "$build/input.raw"
 g++ -std=c++17 -Wall -Wextra -Werror "$tests/test_d67.cpp" -o "$build/test_d67"
 "$build/test_d67" "$build/input.raw" "$build/face.pgm"

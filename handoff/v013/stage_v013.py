@@ -65,6 +65,9 @@ if args.face != 'stock':
     install(args.work/'dep_src/ui/mite_theme_stockface', integrated=args.face == 'integrated')
     flags += " -DWATCHY_D67_FACE_D=1"
     if args.face == 'integrated': flags += " -DWATCHY_DISPLAY_SETTINGS=1"
+    if args.face == 'integrated':
+        from ui_alignment.stage_alignment import install as install_alignment
+        install_alignment(args.work/'dep_src')
 (args.work/'include_flags.txt').write_text(flags,encoding='utf-8')
 print('TARGET',target)
 print('FLAGS',flags)
