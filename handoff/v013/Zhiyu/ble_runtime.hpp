@@ -117,7 +117,7 @@ class BleRuntime {
   static inline BleView hostScratch{};
 #ifdef WATCHY_SHORTCUT_SYNC
   static inline QueueHandle_t shortcutFrames=nullptr;
-  static inline std::atomic<uint32_t> shortcutRequest{0},shortcutLink{0};
+  static inline std::atomic<uint32_t> shortcutRequest{lab::ShortcutWeatherPermission},shortcutLink{0};
   static inline uint32_t appliedShortcut=0;
   static inline bool hostShortcutReady=false;
   static inline ShortcutEnvelope shortcutScratch{};
@@ -127,11 +127,11 @@ class BleRuntime {
     const auto request=shortcutRequest.load();
     const bool ready=pairing&&!hostLost.load()&&hostWanted&&!stopRequest.pending()&&pairing->notifications()!=nullptr;
     if(request==appliedShortcut&&ready==hostShortcutReady)return;
-    if(pairing)pairing->setShortcut(false);
+    if(pairing)pairing->setShortcut(0);
     if(ready!=hostShortcutReady)shortcutLink.fetch_add(1u);
     hostShortcutReady=ready;appliedShortcut=request;
     xQueueReset(shortcutFrames);shortcutScratch={};
-    if(ready&&(request&1u))pairing->setShortcut(true);
+    if(ready&&(request&lab::ShortcutAllPermissions))pairing->setShortcut(uint8_t(request&lab::ShortcutAllPermissions));
   }
 #endif
   static void clearText(BleView& v){for(auto& n:v.notes)memset(n.text,0,sizeof n.text);}
@@ -211,10 +211,11 @@ class BleRuntime {
       pairing->poll();
 #ifdef WATCHY_SHORTCUT_SYNC
       shortcutGate();
-      if(hostShortcutReady&&(appliedShortcut&1u)&&!stopRequest.pending()&&
+      if(hostShortcutReady&&(appliedShortcut&lab::ShortcutAllPermissions)&&!stopRequest.pending()&&
         shortcutRequest.load()==appliedShortcut&&pairing->takeShortcut(shortcutScratch.data)){
         shortcutScratch.generation=appliedShortcut;shortcutScratch.link=shortcutLink.load();
-        (void)xQueueSend(shortcutFrames,&shortcutScratch,0); // bounded drop, no retry/wake
+        if(lab::shortcutKindAllowed(uint8_t(appliedShortcut&lab::ShortcutAllPermissions),shortcutScratch.data.kind))
+          (void)xQueueSend(shortcutFrames,&shortcutScratch,0); // bounded drop, no retry/wake
         shortcutScratch={};
       }
 #endif
@@ -269,20 +270,30 @@ public:
     return previewEnabled();
   }
 #ifdef WATCHY_SHORTCUT_SYNC
-  bool shortcutPreferred()const{return (shortcutRequest.load()&1u)!=0;}
-  bool shortcutReady()const{return shortcutPreferred()&&wanted&&view_.ready&&!unsafe;}
+  uint8_t shortcutPermissions()const{return uint8_t(shortcutRequest.load()&lab::ShortcutAllPermissions);}
+  bool weatherPreferred()const{return (shortcutPermissions()&lab::ShortcutWeatherPermission)!=0;}
+  bool privatePreferred()const{return (shortcutPermissions()&lab::ShortcutPrivatePermission)!=0;}
+  bool shortcutReady()const{return shortcutPermissions()&&wanted&&view_.ready&&!unsafe;}
+  bool weatherReady()const{return weatherPreferred()&&wanted&&view_.ready&&!unsafe;}
+  bool privateReady()const{return privatePreferred()&&wanted&&view_.ready&&!unsafe;}
   uint32_t shortcutEpoch()const{return shortcutLink.load();}
-  void setShortcut(bool enabled){
+  uint32_t shortcutGeneration()const{return shortcutRequest.load();}
+  void setShortcutPermission(uint8_t flag,bool enabled){
+    // Application/physical Settings task is the only writer.
+    if(flag!=lab::ShortcutWeatherPermission&&flag!=lab::ShortcutPrivatePermission)return;
     const auto old=shortcutRequest.load();
-    shortcutRequest.store(((old+2u)&~1u)|(enabled?1u:0u));
+    if(bool(old&flag)==enabled)return;
+    shortcutRequest.store(lab::shortcutNextPermission(old,flag,enabled));
     if(shortcutFrames)xQueueReset(shortcutFrames);
   }
+  void setWeather(bool enabled){setShortcutPermission(lab::ShortcutWeatherPermission,enabled);}
+  void setPrivate(bool enabled){setShortcutPermission(lab::ShortcutPrivatePermission,enabled);}
   bool shortcutPending()const{return shortcutFrames&&shortcutReady()&&uxQueueMessagesWaiting(shortcutFrames);}
   bool takeShortcut(lab::ShortcutPacket& data){
     if(!shortcutFrames||!shortcutReady()||!uxQueueMessagesWaiting(shortcutFrames))return false;
     ShortcutEnvelope v;
     if(xQueueReceive(shortcutFrames,&v,0)!=pdTRUE)return false;
-    if(v.generation!=shortcutRequest.load()||v.link!=shortcutLink.load()||!shortcutReady())return false;
+    if(v.generation!=shortcutRequest.load()||v.link!=shortcutLink.load()||!shortcutReady()||!lab::shortcutKindAllowed(shortcutPermissions(),v.data.kind))return false;
     data=v.data;return true;
   }
 #endif
@@ -295,7 +306,7 @@ public:
 #ifdef WATCHY_SHORTCUT_SYNC
     if(!shortcutFrames)shortcutFrames=xQueueCreate(4,sizeof(ShortcutEnvelope));
     if(!shortcutFrames)return false;
-    xQueueReset(shortcutFrames);shortcutRequest.fetch_add(2u);shortcutLink.fetch_add(1u);
+    xQueueReset(shortcutFrames);shortcutRequest.fetch_add(4u);shortcutLink.fetch_add(1u);
     appliedShortcut=shortcutRequest.load();hostShortcutReady=false;shortcutScratch={};
 #endif
     xQueueReset(requests);xQueueReset(views);stopRequest.clear();view_={};hostScratch={};havePublished=false;lastBoxSerial=0;reconnect.reset();invalidatePreview();appliedPreview=previewRequest.load();hostReady=false;hostLost=false;sync=false;quiescent=false;hostIdle=false;
@@ -313,14 +324,21 @@ public:
     invalidatePreview();wanted=false;view_.enabled=false;view_.ready=false;view_.challenge=false;view_.count=0;
     memset(view_.notes,0,sizeof(view_.notes));
 #ifdef WATCHY_SHORTCUT_SYNC
-    shortcutRequest.fetch_add(2u);
+    // Explicit stop/forget ends this RAM trust owner. Private consent must
+    // not transfer to a later newly enrolled phone. Preserve the user's
+    // current weather choice; same-owner automatic reconnect never calls stop.
+    shortcutRequest.store(lab::shortcutNextPermission(shortcutRequest.load(),lab::ShortcutPrivatePermission,false));
     if(shortcutFrames)xQueueReset(shortcutFrames);
 #endif
     if(started)stopRequest.request(forget);
   }
   bool tick(watchy::State& state){
     bool changed=false;
-    if(started&&!sync.load()&&uint32_t(millis()-startedAt)>45000u){unsafe=true;wanted=false;view_.fault=true;}
+    if(started&&!sync.load()&&uint32_t(millis()-startedAt)>45000u){unsafe=true;wanted=false;view_.fault=true;
+#ifdef WATCHY_SHORTCUT_SYNC
+      setPrivate(false);
+#endif
+    }
     if(started&&uxQueueMessagesWaiting(views)){
       BleView v;
       if(xQueueReceive(views,&v,0)==pdTRUE){
@@ -333,7 +351,11 @@ public:
         memcmp(view_.notes,v.notes,sizeof(v.notes));
       view_=v;
       if(!view_.enabled)wanted=false;
-      if(view_.fault){wanted=false;unsafe=true;}
+      if(view_.fault){wanted=false;unsafe=true;
+#ifdef WATCHY_SHORTCUT_SYNC
+        setPrivate(false);
+#endif
+      }
       }
     }
     if(started&&!unsafe&&!wanted&&quiescent.load()){
@@ -341,7 +363,13 @@ public:
       // APIs on UI task except official host/controller lifecycle calls.
       if(nimble_port_stop()==0){for(unsigned i=0;i<1000&&ran.load();++i)delay(1);
         if(ran.load()){unsafe=true;return changed;}
-        if(nimble_port_deinit()==ESP_OK){started=false;pairing->~NimblePairing();pairing=nullptr;BleRamStore::clear();view_={};changed=true;}
+        if(nimble_port_deinit()==ESP_OK){started=false;pairing->~NimblePairing();pairing=nullptr;BleRamStore::clear();view_={};changed=true;
+#ifdef WATCHY_SHORTCUT_SYNC
+          // Automatic retry exhaustion also destroys the RAM owner, unlike
+          // a transient same-bond reconnect. Never retain private consent.
+          setPrivate(false);
+#endif
+        }
         else unsafe=true;
       }else unsafe=true;
     }

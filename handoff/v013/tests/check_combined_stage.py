@@ -18,15 +18,17 @@ assert 'if(stepRuntime.running()&&stepRuntime.backgroundRunning())stepPauseBackg
 assert 'if(stepRuntime.running()||stepRuntime.unsafe()||!healthAllowed())return false;' in s
 assert 'bool stepSafe(){return !weatherBusy()&&!healthRuntime.awakeRequired()' in s
 assert 'bool healthAllowed(){\n  return !weatherBusy()' in s
-assert 'RESTART rejected: weather worker active' in s
+assert 'RESTART rejected: weather owner active' in s
 assert 'stepRuntime.awakeRequired()||!panel.prepareSleep()' in s
 assert '!weatherBusy()&&!healthRuntime.awakeRequired()&&!stepRuntime.awakeRequired()' in s
 assert 'stepRuntime.preSleep()&&panel.prepareSleep()' in s
 assert 'if(lab::boardOK()){lab::healthRuntime.recover(millis());lab::restoreHealthSchedule();}' in s
-assert 'weatherRuntime.tick(wifiOwner.connected()' in s
-weather=s[s.index('if(weatherRuntime.tick('):s.index(',epoch,weatherCache))saveWeather();')]
-assert '!stepRuntime.awakeRequired()' in weather and '!healthRuntime.awakeRequired()' in weather
-assert 'dirty=' not in weather
+assert 'weatherRuntime.tick(' not in s and 'WeatherRuntime weatherRuntime' not in s and '#include "weather_runtime.hpp"' not in s
+assert 'constexpr bool weatherBusy(){return false;}' in s
+assert 'WEATHER REJECTED: iPhone ANCS source only' in s
+assert 'weatherUsb(' not in s and 'weatherCache.put(' not in s
+assert once('shortcutStore.put(weatherPacket,epoch,weatherCache)')>once('bleOwner.takeShortcut(weatherPacket)')
+assert 'if(shortcutUiWeatherReady&&!weatherReady)shortcutStore.clearWeather();' in s and 'if(shortcutUiPrivateReady&&!privateReady)shortcutStore.clearPrivate();' in s
 for path in root.joinpath('Zhiyu').glob('*.hpp'):
     if path.name!='sleep_runtime.hpp':
         x=path.read_text();assert 'esp_sleep_enable_' not in x and 'esp_deep_sleep_' not in x,path
@@ -48,4 +50,4 @@ assert 'stepRuntime.start(' not in hw and 'stepConfigure(' not in hw
 assert 'bus.write(' not in (root/'Zhiyu/bma_hw_probe.hpp').read_text()
 print('PASS BMA hardware probe USB/owner/schedule guards, raw count never credited, no automatic invocation')
 
-print('PASS staged single motion bus, stable USB PPG gate, scheduler order/lease, weather deferral, stop and restart/deep guards, existing wake owner and linker flags')
+print('PASS staged single motion bus, stable USB PPG gate, scheduler order/lease, iPhone-only weather (no worker/USB injection), stop and restart/deep guards, existing wake owner and linker flags')

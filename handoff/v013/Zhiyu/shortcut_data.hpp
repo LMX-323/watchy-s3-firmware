@@ -22,6 +22,18 @@ struct ShortcutLocation {
  uint64_t stamp=0;int32_t latitudeE6=0,longitudeE6=0;char city[48]{};
 };
 enum class ShortcutKind:uint8_t {None,Weather,Calendar,Location};
+// A narrow permission mask. Only Weather is enabled on a fresh boot;
+// existing physical BLE enrollment, trust and ANCS authorization still
+// govern every packet. Calendar/location share a separate explicit gate.
+constexpr uint8_t ShortcutWeatherPermission=1,ShortcutPrivatePermission=2,ShortcutAllPermissions=3;
+inline constexpr bool shortcutKindAllowed(uint8_t permissions,ShortcutKind kind){
+ return kind==ShortcutKind::Weather?(permissions&ShortcutWeatherPermission)!=0:
+  (kind==ShortcutKind::Calendar||kind==ShortcutKind::Location)?(permissions&ShortcutPrivatePermission)!=0:false;
+}
+inline constexpr uint32_t shortcutNextPermission(uint32_t old,uint8_t flag,bool enable){
+ return ((old+4u)&~uint32_t(ShortcutAllPermissions))|
+  (enable?uint8_t(old|flag)&ShortcutAllPermissions:uint8_t(old&~flag)&ShortcutAllPermissions);
+}
 struct ShortcutPacket {
  ShortcutKind kind=ShortcutKind::None;
  ShortcutWeather weather{};ShortcutCalendar calendar{};ShortcutLocation location{};
@@ -37,7 +49,9 @@ class ShortcutStore {
 public:
  static constexpr uint8_t calendarCapacity=6;
  static constexpr uint64_t locationTtl=3600,calendarTtl=86400;
- void clear(){memset(static_cast<void*>(this),0,sizeof *this);}
+ void clearWeather(){weather_={};}
+ void clearPrivate(){location_={};for(auto& c:calendar_)c={};count_=0;}
+ void clear(){clearWeather();clearPrivate();}
  const ShortcutWeather* weather(uint64_t now)const{return WeatherCache::timed(weather_.stamp,now)&&weather_.sky<=3&&weather_.celsius>=-90&&weather_.celsius<=60?&weather_:nullptr;}
  const ShortcutLocation* location(uint64_t now)const{return fresh(location_.stamp,now,locationTtl)?&location_:nullptr;}
  uint8_t calendarCount(uint64_t now)const{
@@ -54,9 +68,9 @@ public:
   if(p.kind==ShortcutKind::Weather){
    const auto& w=p.weather;if(!WeatherCache::timed(w.stamp,now)||w.sky>3||w.celsius< -90||w.celsius>60||
       (weather(now)&&w.stamp<weather_.stamp)||(cache.valid(now)&&w.stamp<cache.journal().stamp))return false;
-   // Unknown sky is a temperature-only volatile observation; never encode
-   // a fake sky or overwrite the old known RTC summary with a fiction.
-   if(w.sky&&!cache.put(w.stamp,now,{w.sky,w.celsius}))return false;
+   // New phone-only cache encodes sky=0 as a valid temperature-only summary.
+   // No location/condition text or private detail goes into RTC storage.
+   if(!cache.put(w.stamp,now,{w.sky,w.celsius}))return false;
    weather_=w;return true;
   }
   if(p.kind==ShortcutKind::Location){

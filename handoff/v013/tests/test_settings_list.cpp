@@ -69,7 +69,9 @@ int main(int argc,char**argv){
  d.bleEnabled=true;draw(l,d,dir,"09-bluetooth");l.press(8,d);assert(l.press(1,d)==I::BlePreview);
  d.blePreview=true;l.press(8,d);assert(l.press(1,d)==I::BleForget);
 #ifdef WATCHY_SHORTCUT_SYNC
- d.caps.shortcuts=true;l.press(8,d);draw(l,d);assert(l.press(1,d)==I::ShortcutToggle);d.shortcutEnabled=true;draw(l,d);
+ d.caps.shortcuts=true;assert(d.weatherSyncEnabled&&!d.privateSyncEnabled);
+ l.press(8,d);draw(l,d);assert(l.press(1,d)==I::WeatherSyncToggle);d.weatherSyncEnabled=false;draw(l,d);
+ l.press(8,d);draw(l,d);assert(l.press(1,d)==I::PrivateSyncToggle);d.privateSyncEnabled=true;draw(l,d);
 #endif
  d.bleChallenge=true;d.bleNumber=123456;draw(l,d,dir,"10-pairing");
  l.press(4,d);draw(l,d,dir,"11-confirm");assert(l.press(1,d)==I::BleConfirm);

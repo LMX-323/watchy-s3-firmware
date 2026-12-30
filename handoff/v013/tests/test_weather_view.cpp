@@ -21,6 +21,10 @@ int main(){
   watch_round::enabled()=round;
   auto unknown=render(0,0),sun=render(1,-12),cloud=render(2,-12),rain=render(3,-12);
   assert(memcmp(unknown.data,sun.data,sizeof unknown.data)&&memcmp(sun.data,cloud.data,sizeof unknown.data)&&memcmp(cloud.data,rain.data,sizeof unknown.data));
+  auto noSky=render(4,-12);assert(memcmp(noSky.data,unknown.data,sizeof unknown.data));
+  // The same credible temperature is retained with unknown sky, but sky lane blank.
+  for(int y=147;y<=178;++y)for(int x=142;x<=189;++x)assert(!noSky.ink(x,y));
+  for(int y=0;y<200;++y)for(int x=0;x<200;++x)if(y<147||y>178||x<142||x>189)assert(noSky.ink(x,y)==sun.ink(x,y));
   for(int value:{-90,-12,-1,0,60}){
    const auto f=render(1,int8_t(value));
    // Weather changes must not touch time/date/status or health and step icons.

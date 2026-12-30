@@ -21,7 +21,7 @@ def patch_entry(path: Path):
   d.bleEnabled=bv.enabled;d.bleReady=bv.ready;d.bleFault=bv.fault;d.bleChallenge=bv.challenge;
   d.blePreview=bleOwner.previewPreferred();d.bleNumber=bv.number;
 #ifdef WATCHY_SHORTCUT_SYNC
-  d.caps.shortcuts=true;d.shortcutEnabled=bleOwner.shortcutPreferred();
+  d.caps.shortcuts=true;d.weatherSyncEnabled=bleOwner.weatherPreferred();d.privateSyncEnabled=bleOwner.privatePreferred();
 #endif
 #endif
 #ifdef WATCHY_WIFI_RUNTIME
@@ -78,7 +78,14 @@ void status(){''')
       case I::BleForget:bleOwner.stop(true);forceFull=true;break;
       case I::BlePreview:blePreview=bleOwner.setPreview(!bleOwner.previewPreferred(),state);break;
 #ifdef WATCHY_SHORTCUT_SYNC
-      case I::ShortcutToggle:bleOwner.setShortcut(!bleOwner.shortcutPreferred());shortcutStore.clear();break;
+      case I::WeatherSyncToggle:{
+        const bool enable=!bleOwner.weatherPreferred();bleOwner.setWeather(enable);saveWeatherConsent(enable);
+        if(!enable){shortcutStore.clearWeather();weatherCache.clear();saveWeather();}
+        break;}
+      case I::PrivateSyncToggle:{
+        const bool enable=!bleOwner.privatePreferred();bleOwner.setPrivate(enable);
+        if(!enable)shortcutStore.clearPrivate();
+        break;}
 #endif
 #endif
 #ifdef WATCHY_WIFI_RUNTIME

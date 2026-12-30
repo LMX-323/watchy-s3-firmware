@@ -9,13 +9,13 @@ def patch_transport(src):
  h='watchy_bridge.hpp';c='watchy_bridge.cpp'
  edit(h,'#include <cstddef>','#include <cstddef>\n#include "shortcut_parser.hpp"')
  edit(h,'    void setPreview(bool enabled);','''    void setPreview(bool enabled);
-    void setShortcut(bool enabled);
+    void setShortcut(uint8_t permissions);
     bool takeShortcut(lab::ShortcutPacket& out);''')
  edit(h,'uint8_t flags; bool modified;','uint8_t flags; bool modified,shortcutFresh;')
  edit(h,'bool cancelled=false,bodySuppressed=false;','bool cancelled=false,bodySuppressed=false,shortcutSuppressed=false;lab::ShortcutKind shortcutKind=lab::ShortcutKind::None;uint16_t shortcutSize=0;')
  edit(h,'Idle, WaitingId, NeedBody, WaitingBody','Idle, WaitingId, NeedBody, WaitingBody, NeedShortcutHeader, WaitingShortcutHeader, NeedShortcutBody, WaitingShortcutBody')
  edit(h,'    std::size_t used_=0;','''    std::size_t used_=0;
-    bool shortcutEnabled_=false,shortcutPending_=false;
+    uint8_t shortcutPermissions_=0;bool shortcutPending_=false;
     uint8_t shortcutResponse_[lab::shortcutBodyMax+8]{};
     lab::ShortcutPacket shortcutPacket_{};
     bool shortcutRequest(uint32_t nowMs,bool body,Request& req);
@@ -23,23 +23,27 @@ def patch_transport(src):
     bool shortcutWaiting()const {return state_==State::WaitingShortcutHeader||state_==State::WaitingShortcutBody;}
     bool shortcutNeed()const {return state_==State::NeedShortcutHeader||state_==State::NeedShortcutBody;}
     void scrubShortcut();''')
- edit(c,'preview_=false;truncated_=false;count_', 'preview_=false;truncated_=false;shortcutEnabled_=false;shortcutPending_=false;shortcutPacket_={};count_')
+ edit(c,'preview_=false;truncated_=false;count_', 'preview_=false;truncated_=false;shortcutPermissions_=0;shortcutPending_=false;shortcutPacket_={};count_')
  edit(c,'void Ancs::forgetActive(){active_={};state_=State::Idle;used_=0;std::memset(response_,0,sizeof response_);}', '''void Ancs::forgetActive(){active_={};state_=State::Idle;used_=0;std::memset(response_,0,sizeof response_);std::memset(shortcutResponse_,0,sizeof shortcutResponse_);}
 void Ancs::scrubShortcut(){
  if(state_==State::WaitingShortcutBody&&used_>8)std::memset(shortcutResponse_+8,0,used_-8);
  // Header contains only title + decimal size; preserve framing but never request body on suppressed UID.
 }
-void Ancs::setShortcut(bool enabled){
- shortcutEnabled_=enabled&&ready_;
- if(shortcutEnabled_)return;
+void Ancs::setShortcut(uint8_t permissions){
+ const uint8_t next=ready_?(permissions&lab::ShortcutAllPermissions):0;
+ if(next==shortcutPermissions_)return;
+ // Any gate change invalidates the previous request/queued generation.
+ // This includes permission grants: an old private response cannot be
+ // resurrected by off/on or a different authorization.
+ shortcutPermissions_=next;
  shortcutPending_=false;shortcutPacket_={};
  for(auto& q:queue_)q.shortcutFresh=false;
- active_.shortcutSuppressed=true;
+ if(state_!=State::Idle)active_.shortcutSuppressed=true;
  if(shortcutNeed())forgetActive();
  else if(shortcutWaiting())scrubShortcut();
 }
 bool Ancs::takeShortcut(lab::ShortcutPacket& out){
- if(!ready_||!shortcutEnabled_||!shortcutPending_)return false;
+ if(!ready_||!shortcutPending_||!lab::shortcutKindAllowed(shortcutPermissions_,shortcutPacket_.kind))return false;
  out=shortcutPacket_;shortcutPacket_={};shortcutPending_=false;return true;
 }
 bool Ancs::shortcutRequest(uint32_t nowMs,bool body,Request& req){
@@ -56,7 +60,7 @@ bool Ancs::shortcutRequest(uint32_t nowMs,bool body,Request& req){
 Result Ancs::shortcutData(const uint8_t* b,std::size_t n){
  if(!b||!n||n>sizeof shortcutResponse_-used_)return fail();
  std::memcpy(shortcutResponse_+used_,b,n);used_+=n;
- if(active_.cancelled||active_.shortcutSuppressed||!shortcutEnabled_)scrubShortcut();
+ if(active_.cancelled||active_.shortcutSuppressed||!shortcutPermissions_||(state_==State::WaitingShortcutBody&&!lab::shortcutKindAllowed(shortcutPermissions_,active_.shortcutKind)))scrubShortcut();
  const auto*r=shortcutResponse_;
  if(r[0]!=0)return fail();
  if(used_<5)return Result::NoChange;
@@ -71,7 +75,7 @@ Result Ancs::shortcutData(const uint8_t* b,std::size_t n){
     if(used_!=end)return fail();
     // MessageSize must match complete attribute bytes. A truncating phone,
     // malformed JSON or revoked opt-in yields no update, not old data.
-    if(!active_.cancelled&&!active_.shortcutSuppressed&&shortcutEnabled_&&
+    if(!active_.cancelled&&!active_.shortcutSuppressed&&lab::shortcutKindAllowed(shortcutPermissions_,active_.shortcutKind)&&
       len==active_.shortcutSize&&!shortcutPending_&&
       lab::parseShortcut(active_.shortcutKind,r+8,len,active_.event.time,shortcutPacket_))
       shortcutPending_=true;
@@ -88,7 +92,7 @@ Result Ancs::shortcutData(const uint8_t* b,std::size_t n){
  for(unsigned i=0;i<sizeLen;i++){auto ch=r[end+3+i];if(ch<'0'||ch>'9'||size>lab::shortcutBodyMax){valid=false;break;}size=size*10+unsigned(ch-'0');}
  const auto kind=lab::shortcutTitle(r+8,len);
  if(!valid||size==0||size>lab::shortcutBodyMax||kind==lab::ShortcutKind::None||
-    active_.cancelled||active_.shortcutSuppressed||!shortcutEnabled_){
+    active_.cancelled||active_.shortcutSuppressed||!lab::shortcutKindAllowed(shortcutPermissions_,kind)){
     if(!active_.cancelled)remember(active_.event.uid,true);
     forgetActive();return Result::NoChange;
  }
@@ -101,19 +105,20 @@ Result Ancs::shortcutData(const uint8_t* b,std::size_t n){
  p=src/c;s=p.read_text();a='if(state_==State::NeedBody)forgetActive();else active_.cancelled=true;'
  if s.count(a)!=2:raise SystemExit('Shortcut source cancel drift')
  p.write_text(s.replace(a,'if(state_==State::NeedBody||shortcutNeed())forgetActive();else {active_.cancelled=true;scrubShortcut();}'))
- edit(c,'e.modified=evt==1;','e.modified=evt==1;e.shortcutFresh=evt==0&&shortcutEnabled_;')
+ edit(c,'e.modified=evt==1;','e.modified=evt==1;e.shortcutFresh=evt==0&&shortcutPermissions_!=0;')
  edit(c,'    if(state_!=State::Idle||queued_==0)return false;','''    if(shortcutNeed()){
-      if(!shortcutEnabled_||active_.shortcutSuppressed)forgetActive();
+      if(!shortcutPermissions_||active_.shortcutSuppressed||(state_==State::NeedShortcutBody&&!lab::shortcutKindAllowed(shortcutPermissions_,active_.shortcutKind)))forgetActive();
       else return shortcutRequest(nowMs,state_==State::NeedShortcutBody,req);
     }
     if(state_!=State::Idle||queued_==0)return false;''')
+ edit(c,'    active_.event=queue_[0];','    active_={};active_.event=queue_[0];')
  edit(c,'    if(state_!=State::WaitingId&&state_!=State::WaitingBody)return fail();','    if(shortcutWaiting())return shortcutData(bytes,len);\n    if(state_!=State::WaitingId&&state_!=State::WaitingBody)return fail();')
- edit(c,'        active_.app=allowedApp(r+8,l1);','''        if(shortcutEnabled_&&active_.event.shortcutFresh&&!active_.shortcutSuppressed&&lab::shortcutApp(r+8,l1)&&
+ edit(c,'        active_.app=allowedApp(r+8,l1);','''        if(shortcutPermissions_&&active_.event.shortcutFresh&&!active_.shortcutSuppressed&&lab::shortcutApp(r+8,l1)&&
            lab::WeatherCache::timed(active_.event.time,active_.event.time)){
             state_=State::NeedShortcutHeader;std::memset(response_,0,sizeof response_);used_=0;return Result::NoChange;
         }
         active_.app=allowedApp(r+8,l1);''')
- edit('ancs_transport.hpp','    bool takeAlert()','''    void setShortcut(bool enabled){bridge_.setShortcut(enabled&&state_==State::Ready);}
+ edit('ancs_transport.hpp','    bool takeAlert()','''    void setShortcut(uint8_t permissions){bridge_.setShortcut(state_==State::Ready?permissions:0);}
     bool takeShortcut(lab::ShortcutPacket& out){return state_==State::Ready&&bridge_.takeShortcut(out);}
     bool takeAlert()''')
  edit('ancs_transport.cpp','if((r.size!=6&&r.size!=11)||r.bytes[0]!=0){fault();return;}','''const bool id=r.size==6&&r.bytes[5]==0,ordinary=r.size==11&&r.bytes[5]==1&&r.bytes[8]==3;
@@ -121,10 +126,10 @@ Result Ancs::shortcutData(const uint8_t* b,std::size_t n){
         const unsigned limit=unsigned(r.bytes[6])+(unsigned(r.bytes[7])<<8);
         const bool shortcut=r.size==8&&r.bytes[5]==3&&limit>0&&limit<=lab::shortcutBodyMax;
         if((!id&&!ordinary&&!header&&!shortcut)||r.bytes[0]!=0){fault();return;}''')
- edit('nimble_ancs.hpp','    bool takeAlert()','''    void setShortcut(bool enabled){session_.setShortcut(enabled);}
+ edit('nimble_ancs.hpp','    bool takeAlert()','''    void setShortcut(uint8_t permissions){session_.setShortcut(permissions);}
     bool takeShortcut(lab::ShortcutPacket& out){return session_.takeShortcut(out);}
     bool takeAlert()''')
- edit('nimble_pairing.hpp','    bool takeAlert()','''    void setShortcut(bool enabled){ancs_.setShortcut(enabled&&notifications()!=nullptr);}
+ edit('nimble_pairing.hpp','    bool takeAlert()','''    void setShortcut(uint8_t permissions){ancs_.setShortcut(notifications()!=nullptr?permissions:0);}
     bool takeShortcut(lab::ShortcutPacket& out){return notifications()!=nullptr&&ancs_.takeShortcut(out);}
     bool takeAlert()''')
  # An ATT notification can be larger than the legacy 256B stack copy.

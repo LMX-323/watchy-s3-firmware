@@ -13,7 +13,7 @@ a.add_argument('--face', choices=('stock', 'd', 'integrated'), default='integrat
 a.add_argument('--ble-runtime',action='store_true',help='compile guarded real BLE/ANCS candidate, radio starts OFF')
 a.add_argument('--steps-runtime',action='store_true',help='compile bounded real BMA422 experiment, default OFF')
 a.add_argument('--health-runtime',action='store_true',help='compile bounded real MAX30102 pulse experiment, requires --steps-runtime, default OFF')
-a.add_argument('--weather-runtime',action='store_true',help='compile optional USB and existing-WiFi weather update, default radio OFF')
+a.add_argument('--weather-runtime',action='store_true',help='compile iPhone-only weather display/cache and ANCS data receiver when BLE is enabled; no WiFi/USB source')
 a.add_argument('--wifi-runtime',action='store_true',help='compile guarded real WiFi candidate, radio starts OFF')
 args=a.parse_args()
 if args.health_runtime and not args.steps_runtime: raise SystemExit('Health runtime requires --steps-runtime for verified shared motion ownership')
@@ -107,7 +107,7 @@ if args.face == 'integrated':
 if args.face=='integrated':
     from notifications.stage_notifications import install as install_notices
     flags+=install_notices(args.work/'dep_src')
-    if args.ble_runtime and args.weather_runtime:
+    if args.weather_runtime:
         from weather.stage_shortcuts import patch_view as patch_shortcut_view
         patch_shortcut_view(args.work/'dep_src')
     from info.stage_info import install as install_info, patch_entry as patch_info_entry

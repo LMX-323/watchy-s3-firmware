@@ -54,41 +54,85 @@ int main(){
  assert(parse(ShortcutKind::Location,R"({"lat":"39","lon":"117","city":"\u5929\u6d25"})",p)&&std::string(p.location.city)==u8"天津");
  WeatherCache cache;ShortcutStore store;
  assert(parse(ShortcutKind::Weather,weather,p)&&store.put(p,now,cache)&&cache.get(now).celsius==18);
- assert(parse(ShortcutKind::Weather,R"({"temp":"293.15","txt":"unknown"})",p,now+1)&&store.put(p,now+1,cache)&&store.weather(now+1)->sky==0&&cache.get(now+1).celsius==18);
- assert(!store.weather(now+3601));assert(parse(ShortcutKind::Weather,weather,p)&&!store.put(p,now+1,cache));
+ assert(parse(ShortcutKind::Weather,R"({"temp":"293.15","txt":"unknown"})",p,now+1)&&store.put(p,now+1,cache)&&store.weather(now+1)->sky==0&&cache.get(now+1).celsius==20&&cache.get(now+1).sky==0&&cache.valid(now+1));
+ assert(store.weather(now+5400)&&!store.weather(now+5401));assert(parse(ShortcutKind::Weather,weather,p)&&!store.put(p,now+1,cache));
  assert(parse(ShortcutKind::Calendar,calendar,p)&&store.put(p,now,cache)&&store.calendarCount(now)==1);
  auto repeat=p;repeat.calendar.start+=86400;assert(store.put(repeat,now,cache)&&store.calendarCount(now)==2);assert(store.put(p,now,cache)&&store.calendarCount(now)==2);
  assert(parse(ShortcutKind::Location,R"({"lat":39,"lon":117})",p)&&store.put(p,now,cache)&&store.location(now));
- store.clear();assert(!store.weather(now)&&!store.location(now)&&store.calendarCount(now)==0&&cache.get(now).sky==1);
+ store.clearPrivate();assert(store.weather(now+1)&&!store.location(now+1)&&store.calendarCount(now+1)==0&&cache.get(now+1).celsius==20);
+ store.clearWeather();assert(!store.weather(now+1)&&cache.valid(now+1));
+ cache.clear();assert(!cache.valid(now+1));
  // Actual staged Session and bridge route; disabled and unrelated source never fetch body.
  Wire w;Session s(w);start(s);
  app(s,w,1);quiet(s,w);assert(!s.takeShortcut(p)&&s.inbox().count()==0);
- s.setShortcut(true);app(s,w,2,"com.apple.shortcuts.fake");quiet(s,w);
+ s.setShortcut(ShortcutWeatherPermission);app(s,w,2,"com.apple.shortcuts.fake");quiet(s,w);
  app(s,w,3);header(s,w,3,"Other Shortcut",weather.size());quiet(s,w);
  app(s,w,4);header(s,w,4,"BangleDumpWeather",shortcutBodyMax+1);quiet(s,w);
  app(s,w,5);header(s,w,5,"BangleDumpWeather",weather.size()+1);body(s,w,5,weather);assert(!s.takeShortcut(p));
  // Successful full body greater than ordinary 160B; independent preview OFF.
  app(s,w,6);header(s,w,6,"BangleDumpWeather",weather.size());body(s,w,6,weather);
  assert(s.takeShortcut(p)&&p.kind==ShortcutKind::Weather&&p.weather.celsius==18&&!s.takeShortcut(p)&&s.inbox().count()==0&&!s.takeAlert());
- app(s,w,7);header(s,w,7,"BangleDumpCalendar",calendar.size());body(s,w,7,calendar);assert(s.takeShortcut(p)&&p.kind==ShortcutKind::Calendar);
+ // Default weather authorization cannot fetch private body even through
+ // the exact trusted app and exact titles. Explicit permission is separate.
  std::string loc=R"({"lat":"39","lon":"117"})";
- app(s,w,8);header(s,w,8,"BangleDumpLocation",loc.size());body(s,w,8,loc);assert(s.takeShortcut(p)&&p.kind==ShortcutKind::Location);
+ app(s,w,7);header(s,w,7,"BangleDumpCalendar",calendar.size());quiet(s,w);assert(!s.takeShortcut(p));
+ app(s,w,8);header(s,w,8,"BangleDumpLocation",loc.size());quiet(s,w);assert(!s.takeShortcut(p));
+ s.setShortcut(ShortcutAllPermissions);
+ app(s,w,17);header(s,w,17,"BangleDumpCalendar",calendar.size());body(s,w,17,calendar);assert(s.takeShortcut(p)&&p.kind==ShortcutKind::Calendar);
+ app(s,w,18);header(s,w,18,"BangleDumpLocation",loc.size());body(s,w,18,loc);assert(s.takeShortcut(p)&&p.kind==ShortcutKind::Location);
+ // Weather OFF with private still enabled must deny weather's body.
+ s.setShortcut(ShortcutPrivatePermission);
+ app(s,w,19);header(s,w,19,"BangleDumpWeather",weather.size());quiet(s,w);assert(!s.takeShortcut(p));
+ app(s,w,20);header(s,w,20,"BangleDumpLocation",loc.size());body(s,w,20,loc);assert(s.takeShortcut(p)&&p.kind==ShortcutKind::Location);
+ s.setShortcut(ShortcutWeatherPermission);
+ app(s,w,21);header(s,w,21,"BangleDumpWeather",weather.size());body(s,w,21,weather);assert(s.takeShortcut(p)&&p.kind==ShortcutKind::Weather);
+ // Permission generations preserve the other bit and never resurrect old frames.
+ static_assert(shortcutKindAllowed(ShortcutWeatherPermission,ShortcutKind::Weather),"fresh boot weather only");
+ static_assert(!shortcutKindAllowed(ShortcutWeatherPermission,ShortcutKind::Calendar)&&!shortcutKindAllowed(ShortcutWeatherPermission,ShortcutKind::Location),"no implicit private grant");
+ static_assert(shortcutNextPermission(1,ShortcutPrivatePermission,true)==7,"new generation plus private");
+ static_assert(shortcutNextPermission(7,ShortcutWeatherPermission,false)==10,"private preserved after weather off");
+ static_assert(shortcutNextPermission(7,ShortcutPrivatePermission,false)==9,"host stop preserves weather enabled but clears private");
+ static_assert(shortcutNextPermission(10,ShortcutPrivatePermission,false)==12,"host stop preserves weather disabled");
+ static_assert(shortcutNextPermission(0xfffffffdu,ShortcutPrivatePermission,true)==3,"generation wrap");
  // Silent forbidden duplicate/old data, pre-existing and unauthenticated cases.
  event(s,9,0,4);quiet(s,w);event(s,9,1);dispatch(s,w,6);feed(s,response(9,0,"com.apple.shortcuts"));quiet(s,w);
  event(s,10,0,0,0);dispatch(s,w,6);feed(s,response(10,0,"com.apple.shortcuts"));quiet(s,w);
  // Disable/re-enable at every body fragment split cannot resurrect packet.
  for(size_t split=0;split<weather.size()+8;split++){
-  Wire ww;Session q(ww);start(q);q.setShortcut(true);app(q,ww,11);header(q,ww,11,"BangleDumpWeather",weather.size());dispatch(q,ww,8);
-  auto b=response(11,3,weather);feed(q,b,0,split);q.setShortcut(false);q.setShortcut(true);feed(q,b,split);assert(!q.takeShortcut(p)&&q.state()==State::Ready);
+  Wire ww;Session q(ww);start(q);q.setShortcut(ShortcutAllPermissions);app(q,ww,11);header(q,ww,11,"BangleDumpWeather",weather.size());dispatch(q,ww,8);
+  auto b=response(11,3,weather);feed(q,b,0,split);q.setShortcut(ShortcutPrivatePermission);q.setShortcut(ShortcutAllPermissions);feed(q,b,split);assert(!q.takeShortcut(p)&&q.state()==State::Ready);
+ }
+ // A new grant while a previously unapproved private header is already
+ // in flight must not authorize that old UID. New source events only.
+ {
+  Wire ww;Session q(ww);start(q);q.setShortcut(ShortcutWeatherPermission);
+  app(q,ww,26);dispatch(q,ww,9);auto head=response(26,1,"BangleDumpCalendar");attr(head,4,std::to_string(calendar.size()));
+  feed(q,head,0,4);q.setShortcut(ShortcutAllPermissions);feed(q,head,4);
+  quiet(q,ww);assert(!q.takeShortcut(p));
+  app(q,ww,27);header(q,ww,27,"BangleDumpCalendar",calendar.size());
+  q.setShortcut(ShortcutWeatherPermission);quiet(q,ww);assert(!q.takeShortcut(p)); // unsent body
+  app(q,ww,28);header(q,ww,28,"BangleDumpWeather",weather.size());body(q,ww,28,weather);
+  assert(q.takeShortcut(p)&&p.kind==ShortcutKind::Weather);
+ }
+ // Revoking private while weather remains enabled rejects every in-flight
+ // calendar fragment, including quick re-enable. Subsequent weather is OK.
+ for(size_t split=0;split<calendar.size()+8;split++){
+  Wire ww;Session q(ww);start(q);q.setShortcut(ShortcutAllPermissions);
+  app(q,ww,22);header(q,ww,22,"BangleDumpCalendar",calendar.size());dispatch(q,ww,8);
+  auto b=response(22,3,calendar);feed(q,b,0,split);q.setShortcut(ShortcutWeatherPermission);q.setShortcut(ShortcutAllPermissions);
+  feed(q,b,split);assert(!q.takeShortcut(p)&&q.state()==State::Ready);
+  app(q,ww,23);header(q,ww,23,"BangleDumpWeather",weather.size());body(q,ww,23,weather);assert(q.takeShortcut(p)&&p.kind==ShortcutKind::Weather);
  }
  s.setPreview(true);app(s,w,12,"com.tencent.xin");dispatch(s,w,11);auto normal=response(12,1,"T");attr(normal,3,"M");feed(s,normal);assert(s.inbox().count()==1);
  // Wrong epoch after disconnect cannot join a fresh ANCS session.
- auto epoch=s.epoch();s.disconnected(epoch);assert(!s.takeShortcut(p)&&!s.inbox().count());start(s);s.setShortcut(true);
+ auto epoch=s.epoch();s.disconnected(epoch);assert(!s.takeShortcut(p)&&!s.inbox().count());start(s);s.setShortcut(ShortcutWeatherPermission);
  auto stale=response(6,3,weather);s.incoming(epoch,10,false,stale.data(),stale.size(),120,now);assert(!s.takeShortcut(p)&&s.state()==State::Ready);
+ app(s,w,24);header(s,w,24,"BangleDumpLocation",loc.size());quiet(s,w);assert(!s.takeShortcut(p));
+ app(s,w,25);header(s,w,25,"BangleDumpWeather",weather.size());body(s,w,25,weather);assert(s.takeShortcut(p)&&p.kind==ShortcutKind::Weather);
  // Fuzz all three parsers; no heap or persistent state.
  std::mt19937 rng(23);uint8_t random[200];
  for(int i=0;i<2000;i++){for(auto&b:random)b=uint8_t(rng());(void)parseShortcut(ShortcutKind(1+i%3),random,rng()%sizeof random,now,p);}
  static_assert(sizeof(watchy_bridge::Ancs)<=4096,"bounded expanded ANCS");
  static_assert(sizeof(watchy_bridge::Note)<=248,"ordinary note budget unchanged");
- std::cout<<"PASS shortcut routes, "<<weather.size()+8<<" revoked-body splits, locale, dates/coordinates, source/size/stale, regular ANCS and fuzz; Ancs="<<sizeof(watchy_bridge::Ancs)<<" packet="<<sizeof(ShortcutPacket)<<" store="<<sizeof(ShortcutStore)<<"\n";
+ std::cout<<"PASS shortcut routes, "<<(weather.size()+8)+(calendar.size()+8)<<" separate permission revoked-body splits, default weather only/private gate, rejoin, locale, dates/coordinates, source/size/stale, regular ANCS and fuzz; Ancs="<<sizeof(watchy_bridge::Ancs)<<" packet="<<sizeof(ShortcutPacket)<<" store="<<sizeof(ShortcutStore)<<"\n";
 }

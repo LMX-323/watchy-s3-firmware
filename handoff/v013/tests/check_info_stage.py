@@ -11,7 +11,7 @@ assert 'infoPage(mite::displayPage(nav.state(),peripherals))' in s
 assert 'r=renderInfo(mite::displayPage(nav.state(),peripherals),nav.state().calendarPage,infoData(epoch)' in s
 assert 'panel.request(frame.data,forceFull,edges,refreshView())' in s
 assert 'infoSubmittedPrivate>infoPrivate(infoSubmittedPage,dataBeforeKeys)' in s
-assert '||!shortcutUiReady||infoSubmittedLink!=shortcutUiEpoch' in s
+assert '||!shortcutUiReady||infoSubmittedLink!=shortcutUiEpoch||infoSubmittedGeneration!=shortcutUiGeneration' in s
 assert s.index('infoSubmittedPrivate>infoPrivate')<s.index('action(physicalMask);')
 assert 'infoSubmittedPrivate=patternMode?0:infoPrivate(infoSubmittedPage,infoData(epoch));' in s
 assert 'const bool idle=nav.state().page==mite::Page::Home' in s

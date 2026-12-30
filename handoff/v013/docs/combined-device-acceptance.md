@@ -1,5 +1,7 @@
 # 联合真机验收：PR5 → PR6 → 通知及设备问题修复
 
+> **当前PR11第二版说明：** 本文记录旧版 Wi-Fi/USB 天气流程，不再执行其中天气注入/HTTP任务验证；旧来源已退役。当前天气验收请参照 [shortcut-sync.md](shortcut-sync.md)，其他无关验收项继续有效。
+
 云端编译和模拟不等于真机验收。不提供现成二进制；必须从本次精确合并源码（PR6 949938877da7b37cfad626ee9139481518aeb150 加本次增量；PR5 8f9d50a10b94560ccbfb0c855e2d8b77984c7f27 已在 PR6 内）在本地重建，记录本地编译 app SHA。先读 [ACCEPTANCE](ACCEPTANCE.md)、[steps](steps-runtime.md)、[health](health-runtime.md)、[weather](weather-runtime.md)、[battery](battery-diagnostic.md)、[WiFi](wifi-runtime.md)。不得擦除整片、写 NVS、修改分区/PSRAM 或猜测 GPIO；使用既有工厂恢复备份和可核对上一版 app，仅在确认设备为 ESP32-S3 16 MiB、app0 0x10000 / cap 0x300000 且备份可用时按批准的 app-only 流程执行。烧前后验证分区/NVS 不变，核对本地 app 字节与回读。任何挂起、识别失败或未确认异常停止立刻停止进一步试验，恢复已知上一版；不降低安全门槛。
 
 ## 构建
