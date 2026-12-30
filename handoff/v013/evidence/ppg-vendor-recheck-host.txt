@@ -1,0 +1,7 @@
+Original 49f67662 strict comparison, PR8 source paths byte-identical before patch
+PPG runtime: 9 groups PASS (manual weak HR only and ADC profile) (wrist gain/filter and safety); physical provenance path mocked, 75 bpm synthetic pulse, SpO2 invalid absent calibration
+PPG background: 6 groups PASS (manual gate, no catch-up, deep RTC, freshness, off/corruption/clock)
+PASS strict backward equivalence: 54 accepted and 324 rejected (378 fixtures), identical validity, HR, R, SpO2; manual fallbacks excluded
+PASS staged actual manual-only weak/IR/ADC, no USB start, R-required auto/cache guard, 20s/LED/stop invariants
+PASS BMA hardware probe USB/owner/schedule guards, raw count never credited, no automatic invocation
+PASS staged single motion bus, stable USB PPG gate, scheduler order/lease, weather deferral, stop and restart/deep guards, existing wake owner and linker flags

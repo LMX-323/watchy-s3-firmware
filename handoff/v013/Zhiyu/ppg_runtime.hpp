@@ -10,9 +10,11 @@ namespace ppg {
 constexpr uint32_t Armed=0x50475031u;
 constexpr uint8_t Address=0x57,Part=0x15,Mode=0x09,LedRed=0x0c,LedIr=0x0d;
 enum class Failure:uint8_t{None,Unavailable,LowBattery,Motion,Driver,Contact,Signal,Timing,Timeout,Cancelled,StopUnverified};
+enum class AdcChoice:uint8_t{Auto,Fixed8,Fixed4};
 struct Diagnostics{
  uint16_t motionMissing=0,motionGate=0,lowRed=0,lowIr=0,highRed=0,highIr=0,accepted=0,windowResets=0,longest=0;
  uint8_t gainChanged=0,adcConfig=0x43;Quality quality=Quality::NotRun;
+ QualityDetail detail{};bool irQuiet=false;AdcChoice adcChoice=AdcChoice::Auto;
 };
 }
 // Driver owns only MAX30102. Step owner handles BMA422 motion on same serial bus.
@@ -22,14 +24,15 @@ class PpgRuntime{
   Bus& bus_;Motion& motion_;PpgRetained& retained_;
   ppg::WristWindow window_{};
   ppg::Diagnostics diag_{};
-  uint8_t weakStreak_=0;bool gainDone_=false;
+  uint8_t weakStreak_=0;bool gainDone_=false,manual_=false;
   watchy::health::MotionGate motionGate_{};
   watchy::mite::HealthView v_{};
   watchy::health::Estimate pending_{};
   ppg::Failure failure_=ppg::Failure::None;
   bool active_=false,maxTouched_=false,motionTouched_=false,unsafe_=false;
   uint32_t start_=0,lastPoll_=0,lastData_=0,lastMotion_=0,result_=0,windowAt_=0;
-  bool seenMotion_=false,firstPoll_=true;
+  bool seenMotion_=false,firstPoll_=true,irMotionQuiet_=true;
+  int16_t motionX_=0,motionY_=0,motionZ_=0,anchorX_=0,anchorY_=0,anchorZ_=0;
   uint16_t ratio_=0;
   static constexpr uint32_t LimitMs=20000,FreshMs=60000;
   static constexpr uint32_t MinSample=12000,MaxSample=240000;
@@ -54,8 +57,8 @@ class PpgRuntime{
     retained_.complement=~ppg::Armed;retained_.armed=ppg::Armed;maxTouched_=true;
     uint8_t status[2]{};
     return wr(2,0)&&wr(3,0)&&wr(4,0)&&wr(5,0)&&wr(6,0)&&wr(8,0)&&
-      wr(0x0a,AdcDefault)&&wr(ppg::LedRed,LedCurrent)&&wr(ppg::LedIr,LedCurrent)&&read(0,status,2)&&
-      wr(ppg::Mode,3)&&check(ppg::Mode,3)&&check(0x0a,AdcDefault)&&check(ppg::LedRed,LedCurrent)&&check(ppg::LedIr,LedCurrent);
+      wr(0x0a,diag_.adcConfig)&&wr(ppg::LedRed,LedCurrent)&&wr(ppg::LedIr,LedCurrent)&&read(0,status,2)&&
+      wr(ppg::Mode,3)&&check(ppg::Mode,3)&&check(0x0a,diag_.adcConfig)&&check(ppg::LedRed,LedCurrent)&&check(ppg::LedIr,LedCurrent);
   }
   bool changeGain(){
     // One bounded range change during warmup: same current, pulse width/rate.
@@ -66,7 +69,7 @@ class PpgRuntime{
       read(0,status,2)&&!(status[0]&0x21u)&&wr(ppg::Mode,3)&&check(ppg::Mode,3)&&
       check(ppg::LedRed,LedCurrent)&&check(ppg::LedIr,LedCurrent);
   }
-  void clearWindow(){if(window_.count()){inc(diag_.windowResets);window_.clear();}windowAt_=0;v_.progressPct=0;}
+  void clearWindow(){if(window_.count()){inc(diag_.windowResets);window_.clear();}windowAt_=0;v_.progressPct=0;irMotionQuiet_=true;}
   void clearResult(){v_.sampleFresh=v_.heartRateValid=v_.spo2Valid=false;v_.bpm=v_.spo2Pct=0;ratio_=0;v_.ratioMilli=0;}
   void finish(ppg::Failure reason,uint32_t now){
     active_=false;window_.clear();windowAt_=0;v_.progressPct=0;motionGate_.reset();
@@ -108,9 +111,12 @@ public:
     maxTouched_=true;finish(ppg::Failure::Cancelled,now);
   }
   void availability(bool canStart){v_.manualStartAllowed=canStart&&!awakeRequired();}
-  bool start(uint32_t now,bool allowed){
-    if(awakeRequired()||!allowed)return false;
-    clearResult();clearWindow();diag_={};weakStreak_=0;gainDone_=false;motionGate_.reset();seenMotion_=false;firstPoll_=true;
+  bool start(uint32_t now,bool allowed,bool manual=false,ppg::AdcChoice adc=ppg::AdcChoice::Auto){
+    if(awakeRequired()||!allowed||(!manual&&adc!=ppg::AdcChoice::Auto)||
+       (adc!=ppg::AdcChoice::Auto&&adc!=ppg::AdcChoice::Fixed8&&adc!=ppg::AdcChoice::Fixed4))return false;
+    clearResult();clearWindow();diag_={};diag_.adcChoice=adc;
+    diag_.adcConfig=adc==ppg::AdcChoice::Fixed4?AdcHighGain:AdcDefault;
+    weakStreak_=0;gainDone_=adc!=ppg::AdcChoice::Auto;manual_=manual;motionGate_.reset();seenMotion_=false;firstPoll_=true;
     motionTouched_=true; // motionStart may partially expose hardware
     if(!motion_.motionStart()){finish(ppg::Failure::Unavailable,now);return false;}
     if(!maxStart()){finish(ppg::Failure::Driver,now);return false;}
@@ -143,6 +149,12 @@ public:
     const bool mv=motion_.motionRead(x,y,z,at)&&(uint32_t(now-at)<=60||uint32_t(at-now)<=10)&&uint32_t(at-start_)<=uint32_t(now-start_)+10;
     if(mv&&(!seenMotion_||lastMotion_!=at)){
       watchy::health::AccelSample a{uint64_t(uint32_t(at-start_)),x,y,z};
+      if(window_.count()){
+        const int change=std::abs(int(x)-motionX_)+std::abs(int(y)-motionY_)+std::abs(int(z)-motionZ_);
+        const int total=std::abs(int(x)-anchorX_)+std::abs(int(y)-anchorY_)+std::abs(int(z)-anchorZ_);
+        if(change>25||total>75)irMotionQuiet_=false;
+      }
+      motionX_=x;motionY_=y;motionZ_=z;
       if(!motionGate_.update(a))clearWindow();
       seenMotion_=true;lastMotion_=at;
     }else if(!mv){inc(diag_.motionMissing);motionGate_.reset();clearWindow();}
@@ -191,7 +203,7 @@ public:
         if(ir>MaxSample)inc(diag_.highIr);
         clearWindow();v_.signal=watchy::mite::Signal::Poor;continue;
       }
-      if(!window_.count())windowAt_=now;
+      if(!window_.count()){windowAt_=now;irMotionQuiet_=true;anchorX_=motionX_;anchorY_=motionY_;anchorZ_=motionZ_;}
       if(!window_.add(red,ir)){finish(ppg::Failure::Signal,now);return;}
       inc(diag_.accepted);diag_.longest=std::max<uint16_t>(diag_.longest,uint16_t(window_.count()));
       v_.progressPct=uint8_t(window_.count()*100u/ppg::WristWindow::Samples);
@@ -201,8 +213,9 @@ public:
         const uint32_t dt=now-windowAt_;
         if(dt<9400||dt>10600){finish(ppg::Failure::Timing,now);return;}
         if(!maxStop()){finish(ppg::Failure::Driver,now);return;}
-        pending_=window_.estimate(diag_.quality);
-        finish(pending_.heartRateValid&&pending_.ratioValid?ppg::Failure::None:ppg::Failure::Signal,now);return;
+        diag_.irQuiet=irMotionQuiet_;
+        pending_=window_.estimate(diag_.quality,diag_.detail,manual_,irMotionQuiet_);
+        finish(pending_.heartRateValid&&(pending_.ratioValid||manual_)?ppg::Failure::None:ppg::Failure::Signal,now);return;
       }
     }
   }

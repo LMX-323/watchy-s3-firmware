@@ -1,0 +1,23 @@
+Target PR8 main 6a623e1292e51112527abef973f881fab5acd27c; PPG four files overlaid. Actual full 5-option target compiled
+Portable Python source-only base: 47 source files.
+Private stage ready: originals unmodified except AppPage array overlay in temp; physical system headers are replaced by host-only types.
+Private original-theme diagnostic source staged: 92 files; hardware and flash locked.
+Chinese private upstream diagnostic stage: 100 files; actual 7SEG stock drawing + translated UI, no hardware.
+Private stockface stage: 104 files; exact stock time/steps/battery/temperature artwork, hardware locked.
+Private segmented-home stage: 105 files; unchanged original clock and owner; visual-only font/rune.
+Private segmented-radio stage: 106 files; explicit observation only, no radio I/O.
+Private harmonized typography stage: 106 files; no other source behaviors changed.
+Private centered layout stage: 106 files; only visual positions changed.
+Private aligned stage: 106 files; local renderer only.
+Private gentle-weight stage: 106 files; only glyph coverage, no size/layout change.
+Private crisp typography stage: 108 files; original big clock, owner and hardware safety unchanged.
+Private native-pixel stage: 111 files; source-only and no physical I/O.
+Private ZLabs stock SEG7 metrics stage: 112 files; source-only and no physical I/O.
+ZLABS_CANONICAL_MANIFEST 112 files 2f0cfb91f4a607ce8b14bc5111140759722bd12f4c6d4ac3cff700eca9c6a851
+TARGET <stage>/Zhiyu
+FLAGS -I<stage>/dep_src -I<stage>/dep_src/bridge/include -I<stage>/dep_src/mite_dep/src -I<stage>/dep_src/mite_dep/gfx -I<stage>/dep_src/mite_dep/shim -I<stage>/dep_src/ui/mite_theme_v2/upstream -I<stage>/dep_src/ui/mite_theme_zh -I<stage>/dep_src/ui/mite_theme_stockface -DWATCHY_D67_FACE_D=1 -DWATCHY_DISPLAY_SETTINGS=1 -I<stage>/Zhiyu/src -DWATCHY_BLE_RUNTIME=1 -DWATCHY_WIFI_RUNTIME=1 -DWATCHY_STEPS_RUNTIME=1 -I<stage>/Zhiyu/src -DWATCHY_HEALTH_RUNTIME=1 -DWATCHY_WEATHER_RUNTIME=1 -DWATCHY_NOTICE_LIST=1
+LINK_FLAGS -Wl,--wrap=nvs_flash_init,--wrap=nvs_open,--wrap=nvs_open_from_partition,--wrap=nvs_flash_init_partition,--wrap=nvs_flash_init_partition_ptr,--wrap=nvs_flash_erase,--wrap=nvs_flash_erase_partition,--wrap=nvs_flash_erase_partition_ptr
+No host patch, SDK or firmware flash applied.
+Sketch uses 1789503 bytes (56%) of program storage space. Maximum is 3145728 bytes.
+Global variables use 99500 bytes (30%) of dynamic memory, leaving 228180 bytes for local variables. Maximum is 327680 bytes.
+af3c338d1cd64b3d22435e35516283dd019a3b972eaa45aac9bc47855cdb8330  <stage>/artifacts/Zhiyu.ino.bin

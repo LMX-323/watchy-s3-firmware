@@ -86,6 +86,8 @@ int main(){
    mockMs+=230;timing.tick(day,mockMs);q=timing.diagnostics();assert(q.gaps160==1&&q.maxGap>=230);
    assert(timing.stop());auto stopped=timing.diagnostics();assert(stopped.good==q.good&&stopped.gaps160==1&&stopped.sessionCredits==0);
  }
+ // Opt-in candidate is manual-only and never authorizes retained background.
+ {FakeBus b;BasicStepRuntime<FakeBus> v(b);assert(!v.experimental());assert(v.selectExperimental(true)&&v.experimental()&&!v.manualVerified());assert(!v.start(day,8000,true)&&!b.writes);assert(v.start(day));assert(!v.selectExperimental(false));tick(b,v,100);assert(v.stop()&&!v.manualVerified()&&!v.awakeRequired());assert(v.selectExperimental(false));assert(v.start(day));tick(b,v,100);assert(v.stop()&&v.manualVerified());const auto baseline=v.journal(day);assert(v.selectExperimental(true)&&!v.manualVerified()&&!v.known()&&v.count()==0);assert(v.start(day));tick(b,v,500,true);assert(v.count()>0&&v.known());assert(v.stop()&&v.journal(day).count==baseline.count&&v.journal(day).stamp==baseline.stamp);assert(v.start(day)&&v.count()==0&&!v.known());tick(b,v,100);assert(v.stop()&&v.count()==0&&v.known());BasicStepRuntime<FakeBus> cold(b);cold.restore(v.journal(day),true,day);assert(!cold.experimental()&&cold.count()==baseline.count);assert(v.selectExperimental(false)&&v.count()==baseline.count&&v.known());}
  puts("PASS clocked 25Hz DRDY all 8 phases: 148-151/150 observations in six seconds; long-gap counted, no duplicate or phantom step");
  puts("PASS explicit RTC background modes, interval/continuous, bounded burst, untrusted reset, no background self-authorization");
  printf("PASS BMA422 ID-only gate, data ready, zero/unknown, cadence, shared motion, journal, cross-day, bounded stop, warm recovery and fault latch\n");
