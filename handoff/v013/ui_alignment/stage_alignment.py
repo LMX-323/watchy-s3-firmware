@@ -78,5 +78,7 @@ void corners(const mite2::Hints&h,bool stock,bool face){'''),
       ('void title(const char*s){center(s,100,43,body);}','void title(const char*s){centerInk(s,100,43,body);}')
     ])
     edit(src/'mite_dep/src/UI/AppPage.cpp','f39e943514d08aa8880023f391e1111dc1723570b261bc4a3bdc03899bc280b0',[
-      ('watchy::mite_zh::center(pageTitles','watchy::mite_zh::centerInk(pageTitles')
+      ('watchy::mite_zh::center(pageTitles','watchy::mite_zh::centerInk(pageTitles'),
+      ('drawCentreString(String(currentAppPage + 1) + " / " + String(APP_PAGE_COUNT), 100, 15, false);',
+       'drawCentreString(String(currentAppPage + 1) + " / " + String(APP_PAGE_COUNT), 100, 21, false);')
     ])

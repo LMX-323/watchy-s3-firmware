@@ -7,3 +7,5 @@ Only the integrated build enables this source overlay; legacy stock and D builds
 - No changes to display preferences, refresh waveforms, sleep behavior, peripherals or hardware I/O.
 
 Testing: use the integrated build and existing tests/test_face_d.sh; it invokes test_alignment.cpp only when WATCHY_DISPLAY_SETTINGS is present. The pixel tests check Latin run shifts at Small/Heading, CJK continuity, Date preservation, selected optical label center and all four icon slots. Host simulation only; physical display still needs user acceptance.
+
+Menu page counter retains its original FreeSans typeface; move its baseline down six pixels (15 to 21) so both page numbers share the header-label optical midline.

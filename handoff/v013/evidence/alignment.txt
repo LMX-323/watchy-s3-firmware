@@ -8,3 +8,5 @@ Earlier cloud compiled app SHA256 c61af215283ca5466f7820fb735cb704e4d6521d0b957c
 Stock home frame plus edge plane SHA256 e246a53072763f6276b32eb4fabdf6bbef2644c04ebcedd2d00db18e2158d3a3, same before and after.
 Rounded home frame plus edge plane SHA256 ca76eeff9d473a34dbbd56e7e6be60e9bec23630eb09f8da7576151b347dd234, same before and after.
 Physical watch not accessed; no flash, power or electrical measurement.
+
+Pagination-only follow-up: actual two menu header counter ink y=3..15 before, y=9..21 after; left/right text y=9..20. Both pages pass within-one-pixel baseline checks. 28 before/after UI frames compared; only two menu counter regions differ, other 26 frames byte-identical. Fresh host stage and complete maintenance/settings/1440 times/366 dates/D67/SPI-gray reference tests pass. No hardware access or target compilation of this follow-up.

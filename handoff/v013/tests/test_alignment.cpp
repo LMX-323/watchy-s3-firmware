@@ -51,5 +51,17 @@ int main(){
   assert(q.l+q.r>=2*x+18&&q.l+q.r<=2*x+20);
   assert(q.t+q.b>=2*y+18&&q.t+q.b<=2*y+20);
  }
+ // Both menu pagination labels are aligned with the actual header row ink.
+ for(unsigned page=0;page<2;++page){
+  if(page==1)for(unsigned i=0;i<4;++i)n.dispatch(Button::Down,s,p);
+  assert(n.state().focus/4==page);
+  r=render(s,false,p,n,f,mite2::Gate::Interactive);
+  assert(r.rendered&&!r.clippedPixels&&!r.missingStaticGlyphs&&!r.forbiddenCalls);
+  auto left=bounds(f,27,0,60,27),count=bounds(f,75,0,125,27),right=bounds(f,130,0,174,27);
+  assert(left.r>=left.l&&count.r>=count.l&&right.r>=right.l);
+  assert(count.t>=left.t-1&&count.t<=left.t+1&&count.b>=left.b-1&&count.b<=left.b+1);
+  assert(count.t>=right.t-1&&count.t<=right.t+1&&count.b>=right.b-1&&count.b<=right.b+1);
+ }
+ std::puts("PASS: both menu page counters aligned within 1px of the left and right header labels.");
  std::puts("PASS: mixed-script optical centering, CJK/Date continuity, Latin-only grid label ink center, and four independent icon positions.");
 }
