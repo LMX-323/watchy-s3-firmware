@@ -1,0 +1,11 @@
+ESP32-S3 exact Arduino CLI 1.3.1 core 3.3.5 compiled true BLE + ANCS candidate on cloud; no device/flash.
+FQBN: esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,FlashMode=dio
+Sketch uses 1082995 bytes (34%) of program storage space. Maximum is 3145728 bytes.
+Global variables use 66508 bytes (20%) of dynamic memory, leaving 261172 bytes for local variables. Maximum is 327680 bytes.
+App binary SHA256: 5b0c8f8beb108b12428bf0c3983acb87917bc9e0d4b3b4b5228bc57b29e0e535
+Clean candidate stage from original v0.11 archive and pinned MiteOS/GFX reproduced 112-file manifest 2f0cfb91f4a607ce8b14bc5111140759722bd12f4c6d4ac3cff700eca9c6a851.
+Compiled staged Zhiyu source tree exactly matches clean reconstructed source (diff -qr no output). 
+64 actual BLE/settings renderer fixtures passed (clip, missing static glyphs, forbidden callbacks).
+Original pairing 6 groups PASS and ANCS transport 4 groups PASS, including explicit consent/numeric confirmation, secure peer matching, expiry & downgrade, subscribe order, allowlist, disconnect/stale callbacks.
+Arduino SDK CONFIG_BT_NIMBLE_NVS_PERSIST=y; candidate never calls ble_store_config_init, implements RAM-only bounded store and keeps original NVS wrapper. Physical boot/connection and absence of writes must be verified by actual device and before/after NVS readback; initialization may fail safely on a board whose controller needs NVS.
+No actual measured battery, link, iPhone, pairing keys, power consumption or BLE notifications verification. No true light sleep.

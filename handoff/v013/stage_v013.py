@@ -8,6 +8,7 @@ a.add_argument('--mite',type=P,required=True)
 a.add_argument('--gfx',type=P,required=True)
 a.add_argument('--work',type=P,required=True,help='new empty output directory')
 a.add_argument('--entry',type=P,default=P(__file__).resolve().parent/'Zhiyu')
+a.add_argument('--ble-runtime',action='store_true',help='experimental true BLE+ANCS, explicit physical opt-in only')
 a.add_argument('--face', choices=('stock', 'd', 'integrated'), default='integrated',
                help='integrated: optional rounded face and refresh settings; stock: legacy; d: legacy experiment')
 args=a.parse_args()
@@ -68,6 +69,11 @@ if args.face != 'stock':
     if args.face == 'integrated':
         from ui_alignment.stage_alignment import install as install_alignment
         install_alignment(args.work/'dep_src')
+if args.ble_runtime:
+    if args.face != 'integrated':raise SystemExit('BLE needs integrated settings')
+    from ble.stage_ble import install,patch_entry
+    flags += ' '+install(args.base,args.work,target)
+    patch_entry(target/'Zhiyu.ino')
 (args.work/'include_flags.txt').write_text(flags,encoding='utf-8')
 print('TARGET',target)
 print('FLAGS',flags)
