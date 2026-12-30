@@ -439,6 +439,7 @@ public:
     return true;
   }
   bool restoreHostPreference(bool on) { return hostPreferenceEligible() && epoch()!=0 && setEnabled(on); }
+  bool menuBackChord() const { return (rawLast_&3u)==3u; }
   uint8_t pollKeys() {
     const uint32_t now=millis(); observeUsb(now);
     const uint8_t raw=readRaw();

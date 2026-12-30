@@ -80,29 +80,72 @@ inline bool settingsKeyAllowed(uint8_t mask,bool dirty,bool busy,uint32_t drawn,
 }
 class SettingsList {
  SettingsPage page_=SettingsPage::Root;uint8_t focus_=0,rootFocus_=0;
+ uint32_t revision_=0; // logical navigation, independent of screen refresh revisions
+ void setFocus(uint8_t f){if(focus_!=f){focus_=f;++revision_;}}
+ void setPage(SettingsPage p){if(page_!=p){page_=p;++revision_;}}
  static uint8_t clamp(uint8_t p,uint8_t count){return count?(p<count?p:count-1):0;}
  public:
  static constexpr uint8_t visible=4;
  SettingsPage page()const{return page_;}
+ uint32_t revision()const{return revision_;}
  uint8_t focus(const SettingsRows&r)const{return clamp(focus_,r.count);}
  uint8_t first(const SettingsRows&r)const{const auto f=focus(r);return f>=visible?f-visible+1:0;}
- void reset(){page_=SettingsPage::Root;focus_=rootFocus_=0;}
+ void reset(){setPage(SettingsPage::Root);setFocus(0);rootFocus_=0;}
  SettingsIntent press(uint8_t mask,const SettingsData& d){
   using I=SettingsIntent;const auto rows=settingsRows(page_,d);
-  focus_=focus(rows);
+  setFocus(focus(rows));
   if(mask==2){
    if(page_==SettingsPage::Root)return I::Exit;
    const bool cancel=page_==SettingsPage::Bluetooth&&d.bleChallenge;
-   page_=SettingsPage::Root;focus_=rootFocus_;
+   setPage(SettingsPage::Root);setFocus(rootFocus_);
    return cancel?I::BleCancel:I::None;
   }
-  if(mask==4){if(focus_)--focus_;return I::None;}
-  if(mask==8){if(focus_+1<rows.count)++focus_;return I::None;}
+  if(mask==4){if(focus_)setFocus(focus_-1);return I::None;}
+  if(mask==8){if(focus_+1<rows.count)setFocus(focus_+1);return I::None;}
   if(mask!=1||!rows.count)return I::None;
   const auto a=rows.row[focus_].action;SettingsPage target=page_;
   switch(a){case I::OpenComputer:target=SettingsPage::Computer;break;case I::OpenDisplay:target=SettingsPage::Display;break;
    case I::OpenBluetooth:target=SettingsPage::Bluetooth;break;case I::OpenWifi:target=SettingsPage::Wifi;break;case I::OpenBattery:target=SettingsPage::Battery;break;default:return a;}
-  if(target!=page_){rootFocus_=focus_;focus_=0;page_=target;}return I::None;
+  if(target!=page_){rootFocus_=focus_;setFocus(0);setPage(target);}return I::None;
+ }
+};
+// One stored physical confirm event. It may wait for the exact current logical
+// row to be acknowledged, but never authorizes an unseen radio/privacy action.
+class SettingsConfirmQueue {
+ SettingsPage page_=SettingsPage::Root;uint8_t focus_=0;
+ SettingsIntent action_=SettingsIntent::None;uint32_t revision_=0,at_=0;
+ char value_[24]{};bool pending_=false;
+ static bool ordinary(SettingsIntent a){
+  using I=SettingsIntent;
+  switch(a){
+   case I::OpenComputer:case I::OpenDisplay:case I::OpenBluetooth:case I::OpenWifi:case I::OpenBattery:
+   case I::SleepToggle:case I::Hold:case I::FaceToggle:case I::GrayToggle:case I::PartialToggle:return true;
+   default:return false; // radio/credential/preview/forget actions require a new stable physical press
+  }
+ }
+public:
+ static constexpr uint32_t timeoutMs=8000; // above full-refresh BUSY, below a stale interaction
+ enum class Result:uint8_t { Ignore,Execute,Deferred };
+ bool pending()const{return pending_;}
+ void cancel(){pending_=false;}
+ Result request(const SettingsList& l,const SettingsData& d,bool ready,uint32_t now){
+  if(pending_)return Result::Ignore; // coalesce repeated presses; never execute twice
+  if(ready)return Result::Execute;
+  const auto rows=settingsRows(l.page(),d);const auto f=l.focus(rows);
+  if(!rows.count||!ordinary(rows.row[f].action))return Result::Ignore;
+  page_=l.page();focus_=f;action_=rows.row[f].action;revision_=l.revision();at_=now;
+  snprintf(value_,sizeof value_,"%s",rows.row[f].value);
+  pending_=true;return Result::Deferred;
+ }
+ bool consume(const SettingsList& l,const SettingsData& d,bool ready,uint32_t now){
+  if(!pending_)return false;
+  const auto rows=settingsRows(l.page(),d);const auto f=l.focus(rows);
+  if(uint32_t(now-at_)>=timeoutMs||l.page()!=page_||l.revision()!=revision_||
+     f!=focus_||!rows.count||rows.row[f].action!=action_||strcmp(value_,rows.row[f].value)){
+   cancel();return false;
+  }
+  if(!ready)return false;
+  cancel();return true; // consume before dispatch to prevent reentry
  }
 };
 }

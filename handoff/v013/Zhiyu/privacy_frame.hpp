@@ -19,6 +19,14 @@ class PrivateFrameGuard {
     return true;
   }
 public:
+  bool erasePending()const{return pending_;}
+  // A valid passkey can still be optically exposed after the target leaves
+  // its pairing page. The Settings family otherwise allows that transition
+  // to be partial, so mark the target as the one full erase transaction.
+  bool requestPasskeyDeparture(bool targetShowsPasskey){
+    if(pending_||targetShowsPasskey||(!visible_.passkey&&!submitted_.passkey))return false;
+    pending_=true;return true;
+  }
   template<class Note> bool requestErase(bool preview,bool connected,const Note* notes,size_t count,uint32_t challenge){
     if(pending_)return false;
     if(!unsafe(visible_,preview,connected,notes,count,challenge)&&

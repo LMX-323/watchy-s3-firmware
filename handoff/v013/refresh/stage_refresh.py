@@ -20,7 +20,7 @@ def patch_entry(path: Path):
   if(page==mite::Page::Settings)subpage='''+settings+''';
 #endif
   return {page==mite::Page::Home?D67ViewScope::Home:D67ViewScope::App,
-          uint8_t(page),subpage};
+          uint8_t(page),subpage,page==mite::Page::Settings?D67ViewFamily::Settings:D67ViewFamily::None};
 }
 '''+marker)
     edit(old,'      else if(panel.request(frame.data,forceFull,edges,refreshView())){')
@@ -53,7 +53,7 @@ def patch_entry(path: Path):
        state.notifications,state.notificationCount,privateView.challenge?privateView.token:0)){
     // One safety erase for acknowledged/in-flight private content no longer authorized.
     // Ordinary notifications/status and same-page navigation remain partial.
-    dirty=forceFull=true;
+    settingsConfirm.cancel();dirty=forceFull=true;
   }''')
         edit('        visibleBleToken=submittedBleToken;',
              '        visibleBleToken=submittedBleToken;privateFrames.acknowledge();')
@@ -75,6 +75,35 @@ def patch_entry(path: Path):
         edit('        forceFull=true;break;\n      case I::BleForget:', '        break;\n      case I::BleForget:')
         # Preview API synchronously scrubs State. Actual exposed frame detection
         # above decides the exceptional erase; Settings ACK already clears old notes.
-    edit('partial_since_full=%u\\n','partial_since_full=%u scope=%u view=%u subpage=%u\\n')
-    edit('unsigned(t.partialSinceFull));','unsigned(t.partialSinceFull),unsigned(t.view.scope),unsigned(t.view.page),unsigned(t.view.subpage));')
+    edit('partial_since_full=%u\\n','partial_since_full=%u scope=%u view=%u subpage=%u family=%u\\n')
+    edit('unsigned(t.partialSinceFull));','unsigned(t.partialSinceFull),unsigned(t.view.scope),unsigned(t.view.page),unsigned(t.view.subpage),unsigned(t.view.family));')
+    edit('if(!wasBusy){completedRevision=drawnRevision;displayedEpoch=submittedEpoch;}',
+         'if(!wasBusy){completedRevision=drawnRevision;displayedEpoch=submittedEpoch;const auto& v=panel.displayedView();Serial.printf("D67 ACK unchanged scope=%u view=%u subpage=%u family=%u\\n",unsigned(v.scope),unsigned(v.page),unsigned(v.subpage),unsigned(v.family));}')
+    if '#include "privacy_frame.hpp"' in text:
+        edit('    if(mask==1&&settingsConfirm.request', '    if(mask==1&&privateFrames.erasePending()){settingsConfirm.cancel();return;}\n    if(mask==1&&settingsConfirm.request')
+        edit('    if(!renderFault&&!panel.fault()&&!panel.busy()&&dirty&&esp_timer_get_time()>=nextDraw){', '''    if(!renderFault&&!panel.fault()&&!panel.busy()&&dirty&&esp_timer_get_time()>=nextDraw){
+#ifdef WATCHY_BLE_RUNTIME
+      // Pairing may be canceled by an action late in this same tick. Clear a
+      // formerly visible/in-flight passkey as part of the *target* refresh,
+      // not a second full frame on the next tick.
+      if(privateFrames.requestPasskeyDeparture(!patternMode&&
+           mite::displayPage(nav.state(),peripherals)==mite::Page::Settings&&
+           settingsList.page()==SettingsPage::Bluetooth&&bleOwner.view().challenge)){
+        settingsConfirm.cancel();forceFull=true;
+      }
+#endif''')
+    # Consume only after panel ACK, all asynchronous status updates and mode
+    # application. The actual action dispatcher rechecks stable frame and all
+    # original security guards. A different logical view or chord cancels.
+    edit('    if(!renderFault&&!panel.fault()&&!panel.busy()&&dirty&&esp_timer_get_time()>=nextDraw){', '''    if(settingsConfirm.pending()){
+      if(renderFault||panel.fault()||patternMode||sleep.menuBackChord()||
+#ifdef WATCHY_BLE_RUNTIME
+         privateFrames.erasePending()||
+#endif
+         mite::displayPage(nav.state(),peripherals)!=mite::Page::Settings)settingsConfirm.cancel();
+      else if(settingsConfirm.consume(settingsList,settingsData(),
+           settingsKeyAllowed(1,dirty,panel.busy(),drawnRevision,completedRevision)&&!pendingPartial,millis()))
+         action(1);
+    }
+    if(!renderFault&&!panel.fault()&&!panel.busy()&&dirty&&esp_timer_get_time()>=nextDraw){''')
     path.write_text(text)
