@@ -1,0 +1,13 @@
+Arduino CLI 1.3.1 / ESP32 core 3.3.5. Both builds completed, no flash or device access.
+FQBN: esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,FlashMode=dio
+Compiler guards verify ESP32-S3, USB CDC and no PSRAM boot init; NVS auto-format wrapper remains.
+Integrated default:
+Sketch uses 791519 bytes (25%) of program storage space. Maximum is 3145728 bytes.
+Global variables use 52584 bytes (16%) of dynamic memory, leaving 275096 bytes for local variables. Maximum is 327680 bytes.
+App binary 791824 bytes SHA256 acc7cc9d9f9bddb522a6ec1e780df8f983ef62d972734be3c5f2e83d3fc40236
+Legacy stock:
+Sketch uses 772503 bytes (24%) of program storage space. Maximum is 3145728 bytes.
+Global variables use 37592 bytes (11%) of dynamic memory, leaving 290088 bytes for local variables. Maximum is 327680 bytes.
+App binary 772816 bytes SHA256 010ec4151cbf90e6ed0bafaa1c6ad0cb61d8e4cde78135cd9ea5d4c97f23dec9
+Build image SHA applies to this cloud build only; compare the actual locally flashed app to readback, not to this SHA.
+Real refresh quality, ghosting, battery and physical controls remain unverified. No NVS writes, partition edits or merged image flashing.

@@ -1,0 +1,8 @@
+Integration regression, host only:
+- Exact original staged 112-file manifest: 2f0cfb91f4a607ce8b14bc5111140759722bd12f4c6d4ac3cff700eca9c6a851.
+- 5 original/optional stock watchface renders x 40000 pixels identical.
+- 384 maintenance renders, 16 display settings renders across 8 preference combinations, cold and corrupt RTC fallback, and mutually exclusive effective refresh modes PASS.
+- D face 1440 minutes, 366 dates, unsynced view, four levels and pixel-exact PR sample SHA PASS.
+- D67 6 groups, gray LUT/RAM polarity, mono recovery, fault handling PASS.
+- Sleep/RTC policy tests PASS; USB sync 18 tests PASS.
+- No real screen or power validation; no device access, NVS writes, or flashing.

@@ -324,7 +324,82 @@ static void testsFaultsAndWrap() {
   }
 }
 
-int main() {
+static void testsFourGray() {
+  Frame f{}, edges{};
+  // Black, dark gray, light gray, white, repeated twice (MSB first).
+  f[0]=0xcc; edges[0]=0x66;
+  lab::BasicD67Panel<MockIO,false> stock;
+  assert(stock.begin() && !stock.request(f.data(),false,edges.data()));
+  Panel p;
+  assert(p.begin() && p.request(f.data(),false,edges.data()));
+  f[0]=edges[0]=0;
+  finish(p);
+  auto &i=p.io();
+  const auto &t=p.lastTrace();
+  assert(t.acknowledged && t.gray && !t.partial && t.ramBytes==10000);
+  assert(p.readyForSleep() && !p.controllerRamSynced());
+  assert(count(i,0x32)==1 && count(i,0x26)==1 && count(i,0x24)==1);
+  assert(has(i,0x3c,{0}) && has(i,0x22,{0xc7}) && has(i,0x10,{1}));
+  assert(!count(i,0x21) && !count(i,0x2c) && !count(i,0x03) && !count(i,0x04));
+  const auto &lut=first(i,0x32).payload;
+  uint32_t hash=2166136261u;
+  for(auto v:lut)hash=(hash^v)*16777619u;
+  assert(lut.size()==153 && hash==0x73f17451u);
+  const auto &a=first(i,0x24).payload, &b=first(i,0x26).payload;
+  assert(a.size()==5000 && b.size()==5000 && a[0]==0x55 && b[0]==0x33);
+  assert(lab::d67Crc32(a.data())==t.wire24Crc && lab::d67Crc32(b.data())==t.wire26Crc);
+
+  f[0]=0xcc; edges[0]=0x66;
+  assert(p.request(f.data(),false,edges.data()) && !p.busy());
+  edges[4999]=1; // change only a low bit, in the final byte
+  i.log.clear();
+  assert(p.request(f.data(),false,edges.data()) && p.busy()); finish(p);
+  assert(first(i,0x24).payload.back()==0xfe && first(i,0x26).payload.back()==0xff);
+  i.log.clear();
+  assert(p.request(f.data()) && p.busy()); finish(p);
+  assert(!t.gray && !count(i,0x32) && has(i,0x22,{0xf7}));
+  assert(first(i,0x24).payload==first(i,0x26).payload && p.readyForSleep());
+  p.partialEnabled(true);
+  assert(!p.request(f.data(),false,edges.data()));
+  p.partialEnabled(false);
+  lab::d67GrayPattern(f.data(),edges.data());
+  i.log.clear();
+  assert(p.request(f.data(),false,edges.data())); finish(p);
+  for(unsigned j=0;j<4;++j) {
+    const unsigned k=100*25+3+6*j;
+    assert(first(i,0x24).payload[k]==((j&1)?0xff:0));
+    assert(first(i,0x26).payload[k]==((j&2)?0xff:0));
+  }
+  i.omitRefreshRise=true;
+  assert(p.request(f.data(),true,edges.data())); finish(p);
+  assert(p.fault() && !p.hasFrame() && !p.readyForSleep() && !t.acknowledged);
+}
+
+// Decode the actual SPI payloads, independent of the renderer's ink encoding.
+static void decodeFace(const char *src, const char *dest) {
+  Frame f{},edges{};
+  FILE *in=fopen(src,"rb");
+  assert(in && fread(f.data(),1,f.size(),in)==f.size());
+  assert(fread(edges.data(),1,edges.size(),in)==edges.size() && fgetc(in)==EOF);
+  fclose(in);
+  Panel p;
+  assert(p.begin() && p.request(f.data(),false,edges.data()));
+  finish(p);
+  const auto &bw=first(p.io(),0x24).payload, &red=first(p.io(),0x26).payload;
+  assert(bw.size()==5000 && red.size()==5000);
+  FILE *out=fopen(dest,"wb");
+  assert(out);
+  fprintf(out,"P5\n200 200\n255\n");
+  for(unsigned i=0;i<5000;++i) for(int bit=128;bit;bit>>=1)
+    fputc((bw[i]&bit ? 85 : 0)+(red[i]&bit ? 170 : 0),out);
+  assert(!fclose(out));
+  assert(p.lastTrace().wire24Crc==0x7c077f3d && p.lastTrace().wire26Crc==0x310970b5);
+}
+
+int main(int argc, char **argv) {
   testsWindows(); testsFirstFull(); testsPartial(); testsPeriodicAndOptIn(); testsRetainedBaselineAndPatterns(); testsFaultsAndWrap();
   puts("6/6 groups PASS: dirty bytes, exact default full, awake two-bank sync and hibernate/reinit, periodic/opt-in/full, C2 disabled and test patterns, BUSY faults and clock wrap.");
+  testsFourGray();
+  puts("PASS four-gray LUT, RAM polarity, snapshots, low-bit changes, mono recovery, test swatches and BUSY fault.");
+  if(argc==3)decodeFace(argv[1],argv[2]);
 }

@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <string.h>
 #include <initializer_list>
+#include "d67_gray.hpp"
 
 namespace lab {
 
@@ -56,6 +57,8 @@ inline uint32_t d67Crc32(const uint8_t *frame, bool wire=false) {
   return ~crc;
 }
 struct D67Trace {
+  bool gray=false;
+  uint32_t wire24Crc=0, wire26Crc=0;
   bool partial=false, oldKnown=false, acknowledged=false, retainedRam=false;
   uint8_t waveform=0;
   uint8_t partialSinceFull=0;
@@ -95,7 +98,7 @@ inline bool d67TestPattern(uint8_t *frame,uint8_t pattern) {
 // IO contract: void begin(), uint32_t now(), bool busyHigh(), void reset(bool),
 // void command(uint8_t, std::initializer_list<uint8_t>), void startData(uint8_t),
 // void data(uint8_t), void endData(). Only this driver owns SPI during busy().
-template<class IO> class BasicD67Panel {
+template<class IO, bool CanGray = true> class BasicD67Panel {
  public:
   // At confirmed 100 kHz SPI, <= 128 data bytes per tick is ~10.24 ms wire time.
   static constexpr unsigned ChunkBytes = 128;
@@ -104,7 +107,7 @@ template<class IO> class BasicD67Panel {
   static constexpr size_t MaxDirtyBytes = D67FrameBytes / 2;
   enum class Phase : uint8_t {
     Idle, ResetLow, ResetHigh, WaitResetIdle, SoftReset, WaitSoftIdle,
-    Configure, WriteOld, WriteNew, StartUpdate, WaitRise, WaitFall,
+    Configure, WriteLut, WriteOld, WriteNew, StartUpdate, WaitRise, WaitFall,
     SyncOld, SyncNew, StartPowerOff, WaitPowerOffRise, WaitPowerOffFall,
     Hibernate, Fault
   };
@@ -115,29 +118,45 @@ template<class IO> class BasicD67Panel {
     initialized_ = true;
     return true;
   }
-  bool request(const uint8_t *pixels, bool forceFull = false) {
+  // Optional edge mask = high XOR low ink bit. Snapshot both planes before
+  // returning, as the caller may reuse the render buffers during BUSY.
+  bool request(const uint8_t *pixels, bool forceFull = false, const uint8_t *edges = nullptr) {
     if (!initialized_ || busy() || fault() || !pixels) return false;
-    const D67Window changed = baseline_ ? d67DirtyWindow(displayed_, pixels) : d67FullWindow();
+    if (edges && (!CanGray || allowPartial_)) return false;
+    const bool gray = edges != nullptr;
+    const bool transition = baseline_ && gray != displayedGray_;
+    D67Window changed = baseline_ && !transition ? d67DirtyWindow(displayed_, pixels) : d67FullWindow();
+    if (CanGray && gray) {
+      for (size_t i=0; i<D67FrameBytes; ++i) pendingLow_[i]=pixels[i]^edges[i];
+      if (baseline_ && !transition && memcmp(displayedLow_,pendingLow_,D67FrameBytes))
+        changed=d67FullWindow();
+    }
     if (baseline_ && !changed.valid && !(forceFull || forceFullNext_)) {
       ++unchangedCount_;
       return true;
     }
     const uint32_t now = io_.now();
-    const char *reason = !baseline_ ? "no-baseline" : forceFull || forceFullNext_ ? "forced"
+    const char *reason = gray ? "gray-full" : transition ? "leave-gray"
+      : !baseline_ ? "no-baseline" : forceFull || forceFullNext_ ? "forced"
       : !allowPartial_ ? "disabled" : !ramSynced_ ? "ram-unknown"
       : sinceFull_ >= MaxPartials ? "count-limit"
       : elapsed(now,lastFull_) >= MaxPartialAgeMs ? "age-limit"
       : changed.bytes()>MaxDirtyBytes ? "area-limit" : "dirty";
-    partial_ = allowPartial_ && baseline_ && ramSynced_ && changed.valid && !forceFull
+    partial_ = !gray && !transition && allowPartial_ && baseline_ && ramSynced_ && changed.valid && !forceFull
       && !forceFullNext_ && sinceFull_ < MaxPartials
       && elapsed(now, lastFull_) < MaxPartialAgeMs && changed.bytes() <= MaxDirtyBytes;
     experiment_ = allowPartial_;
     window_ = partial_ ? changed : d67FullWindow();
     trace_=D67Trace{};
     trace_.partial=partial_; trace_.reason=reason; trace_.window=window_; trace_.dirty=changed;
-    trace_.waveform=uint8_t(partial_?0xfc:0xf7);
+    trace_.gray=gray;
+    trace_.waveform=uint8_t(gray?0xc7:partial_?0xfc:0xf7);
     trace_.oldKnown=baseline_; trace_.retainedRam=ramSynced_;
     trace_.newCrc=d67Crc32(pixels); trace_.newWireCrc=d67Crc32(pixels,true);
+    if (CanGray && gray) {
+      trace_.wire26Crc=trace_.newWireCrc;
+      trace_.wire24Crc=d67Crc32(pendingLow_,true);
+    }
     if (baseline_) {
       trace_.oldCrc=d67Crc32(displayed_); trace_.oldWireCrc=d67Crc32(displayed_,true);
       d67InkTransitions(displayed_,pixels,trace_);
@@ -188,6 +207,17 @@ template<class IO> class BasicD67Panel {
         return;
       case Phase::Configure:
         if (io_.busyHigh()) { fail("configure-busy"); return; }
+        if (CanGray && trace_.gray) {
+          io_.command(0x01, {199,0,0});
+          io_.command(0x3c, {0});
+          io_.command(0x18, {0x80});
+          setWindow(window_);
+          io_.startData(0x32);
+          writing_=true;
+          offset_=0;
+          phase_=Phase::WriteLut;
+          return;
+        }
         // Default full initialization and command sequence are unchanged.
         io_.command(0x01, {199, 0, 0});
         io_.command(0x11, {3});
@@ -197,8 +227,20 @@ template<class IO> class BasicD67Panel {
         io_.command(0x18, {0x80});
         io_.command(0x4e, {0});
         io_.command(0x4f, {0, 0});
-        startWrite(experiment_ ? 0x26 : 0x24,window_,false);
-        phase_ = experiment_ ? Phase::WriteOld : Phase::WriteNew;
+        // On leaving gray explicitly replace both banks with mono data.
+        startWrite((experiment_ || displayedGray_) ? 0x26 : 0x24,window_,false);
+        phase_ = (experiment_ || displayedGray_) ? Phase::WriteOld : Phase::WriteNew;
+        return;
+      case Phase::WriteLut:
+        if (CanGray) {
+          for (unsigned i=0; i<ChunkBytes && offset_<sizeof D67GrayLut; ++i)
+            io_.data(D67GrayLut[offset_++]);
+          if (offset_==sizeof D67GrayLut) {
+            io_.endData(); writing_=false;
+            startWrite(0x26,window_);
+            phase_=Phase::WriteOld;
+          }
+        }
         return;
       case Phase::WriteOld:
         if (writeChunk(pending_)) {
@@ -207,7 +249,8 @@ template<class IO> class BasicD67Panel {
         }
         return;
       case Phase::WriteNew:
-        if (writeChunk(pending_)) advance(Phase::StartUpdate, now);
+        // Inverted (0x24,0x26) bits: 00 black, 10 dark, 01 light, 11 white.
+        if (writeChunk(CanGray && trace_.gray ? pendingLow_ : pending_)) advance(Phase::StartUpdate, now);
         return;
       case Phase::StartUpdate:
         if (io_.busyHigh()) { fail("update-busy"); return; }
@@ -320,6 +363,9 @@ template<class IO> class BasicD67Panel {
   bool initialized_ = false, baseline_ = false, hibernateIssued_ = false;
   bool allowPartial_ = false, partial_ = false, forceFullNext_ = false, writing_ = false;
   bool experiment_=false, ramSynced_=false;
+  bool displayedGray_=false;
+  uint8_t pendingLow_[CanGray ? D67FrameBytes : 1]{};
+  uint8_t displayedLow_[CanGray ? D67FrameBytes : 1]{};
   uint8_t displayed_[D67FrameBytes]{};
   uint8_t pending_[D67FrameBytes]{};
   size_t offset_ = 0;
@@ -343,6 +389,8 @@ template<class IO> class BasicD67Panel {
   }
   void finishFrame(uint32_t now) {
     memcpy(displayed_,pending_,D67FrameBytes);
+    displayedGray_=trace_.gray;
+    if (CanGray && displayedGray_) memcpy(displayedLow_,pendingLow_,D67FrameBytes);
     baseline_=true;
     if(partial_) {++partialCount_; ++sinceFull_;}
     else {++fullCount_; sinceFull_=0; lastFull_=now;}
@@ -427,6 +475,10 @@ class D67ArduinoIO {
     SPI.endTransaction();
   }
 };
-using D67Panel = BasicD67Panel<D67ArduinoIO>;
+#ifdef WATCHY_D67_FACE_D
+using D67Panel = BasicD67Panel<D67ArduinoIO, true>;
+#else
+using D67Panel = BasicD67Panel<D67ArduinoIO, false>;
+#endif
 } // namespace lab
 #endif // ARDUINO
