@@ -61,3 +61,8 @@ BLE 已认证会话增加有限可信自动重连（初次仍需物理配对、�
 ### 装机后的四项候选优化
 
 基于 49f67662c6f45818358220f45c1cb625ff790f73（已装机基准），本轮增加限USB的SPI/局刷传输试验、BMA422只读硬件计步可行性探针、电源状态时间与独立标定复核、可信BLE重连及缓存/轮询优化。实际五运行时和默认编译使用既有参数、保留NVS保护。新命令说明与验收见 docs/d67-transport-speed.md、docs/bma-hardware-steps.md、docs/power-review.md、docs/ble-runtime.md、docs/combined-device-acceptance.md。所有新增真实功耗、屏幕时延和连接表现待设备验证。不把原始计步寄存器当有效硬件步数，不把时间记账当电流，不把20ms轮询当浅睡。
+
+
+### PR8 真机问题补充候选
+
+以实际合并后的PR8为基准，只在手动实验增加保守HR-only光学路径和可选计步对比算法。旧严格PPG路径和LEGACY计步保留；SpO2未经标定仍未知，实验算法不进入后台或旧计步累计。操作与待核实清单见 docs/ppg-vendor-recheck.md、docs/combined-device-acceptance.md 及本轮计步说明。实机性能和健康读数仍需独立参考验证。

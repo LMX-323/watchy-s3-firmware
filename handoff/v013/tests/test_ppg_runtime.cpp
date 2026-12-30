@@ -6,7 +6,7 @@
 using lab::ppg::Failure;using watchy::mite::HealthPhase;
 namespace{
 struct Bus{
- uint8_t reg[256]{};unsigned writes=0;uint32_t n=0;bool contact=true,ambient=false,overflow=false,empty=false,wrongId=false,failRead=false,failStop=false,flat=false,drift=false,weak=false,bothWeak=false,saturated=false,failGain=false,noise=false,breakContact=false,mismatch=false;
+ uint8_t reg[256]{};unsigned writes=0;uint32_t n=0;bool contact=true,ambient=false,overflow=false,empty=false,wrongId=false,failRead=false,failStop=false,flat=false,drift=false,weak=false,bothWeak=false,saturated=false,failGain=false,noise=false,breakContact=false,mismatch=false,weakPulse=false,oneWeakPulse=false,veryWeakPulse=false,highPulse=false,weakMismatch=false,weakAnti=false,weakNoise=false,irOnly=false,irUnstable=false;
  bool begin(){reg[0xff]=wrongId?0:0x15;return true;}
  bool write(uint8_t a,uint8_t r,uint8_t v){assert(a==0x57);++writes;if((failStop&&r==9&&v==0x83)||(failGain&&r==0x0a&&v==0x23))return false;reg[r]=v;return true;}
  bool read(uint8_t a,uint8_t r,uint8_t*b,size_t size){
@@ -25,6 +25,14 @@ struct Bus{
    }
    if(noise){red=uint32_t(70000+650*wave+1100*std::sin(2*3.141592653589793*20*t));
       ir=uint32_t(90000+800*wave+1200*std::cos(2*3.141592653589793*20*t));}
+   if(weakPulse||oneWeakPulse||veryWeakPulse||highPulse||weakMismatch||weakAnti||weakNoise){
+      red=uint32_t(70000+(veryWeakPulse?20:highPulse?15000:100)*wave);
+      ir=uint32_t(90000+(oneWeakPulse?1000:veryWeakPulse?20:140)*wave);
+      if(weakMismatch)ir=uint32_t(90000+140*std::sin(t*2*3.141592653589793*2.1));
+      if(weakAnti)ir=uint32_t(90000-140*wave);
+      if(weakNoise){red=uint32_t(70000+100*std::sin(t*2*3.141592653589793*13.2));ir=uint32_t(90000+140*std::sin(t*2*3.141592653589793*17.1));}
+   }
+   if(irOnly||irUnstable){red=70000;ir=uint32_t(90000+2100*(irUnstable?std::sin(t*2*3.141592653589793*(index<350?1.25:2.1)):wave));}
    if(saturated)red=250000;
    if(breakContact&&index>=300&&index<550)red=100;
    if(mismatch)red=uint32_t(70000+1000*std::sin(t*2*3.141592653589793*2.4));
@@ -35,10 +43,10 @@ struct Bus{
  bool off()const{return (reg[9]&0x80)&&reg[0xc]==0&&reg[0xd]==0;}
 };
 struct Motion{
- uint32_t now=0;bool started=false,moving=false,missing=false,failStart=false,failStop=false;
+ uint32_t now=0;bool started=false,moving=false,subtle=false,missing=false,failStart=false,failStop=false;
  bool motionStart(){started=true;return !failStart;}
  bool motionStop(){if(failStop)return false;started=false;return true;}
- bool motionRead(int16_t&x,int16_t&y,int16_t&z,uint32_t&at){if(!started||missing)return false;x=moving?(now/20%2?700:-700):0;y=0;z=1000;at=now;return true;}
+ bool motionRead(int16_t&x,int16_t&y,int16_t&z,uint32_t&at){if(!started||missing)return false;x=moving?(now/20%2?700:-700):subtle?(now/20%2?20:-20):0;y=0;z=1000;at=now;return true;}
 };
 using Runtime=lab::PpgRuntime<Bus,Motion>;
 struct Rig{Bus b;Motion m;lab::PpgRetained retained{};Runtime r{b,m,retained};void run(uint32_t begin,uint32_t end,bool safe=true){for(uint32_t n=begin;n<=end;n+=20){m.now=n;r.poll(n,safe);}}};
@@ -111,4 +119,56 @@ void wrist(){
  Rig a;a.b.weak=true;assert(a.r.start(0,true));a.run(20,1700);assert(a.r.diagnostics().gainChanged==1);
  a.r.cancel(1740);assert(a.b.off()&&!a.m.started&&!a.r.awakeRequired());
 }
-int main(){qualityRates();wrist();nominal();rejection();failures();startupGrace();cancel();stopFault();std::cout<<"PPG runtime: 8 groups PASS (wrist gain/filter and safety); physical provenance path mocked, 75 bpm synthetic pulse, SpO2 invalid absent calibration\n";}
+void manualWrist(){
+ using namespace lab::ppg;
+ for(bool one:{false,true}){
+   Rig old;old.b.weakPulse=!one;old.b.oneWeakPulse=one;assert(old.r.start(0,true));old.run(20,13000);
+   assert(!old.r.view().heartRateValid&&old.r.failure()==Failure::Signal&&old.r.diagnostics().quality==Quality::Perfusion);
+   Rig candidate;candidate.b.weakPulse=!one;candidate.b.oneWeakPulse=one;
+   assert(candidate.r.start(0,true,true));candidate.run(20,13000);const auto v=candidate.r.view();
+   const auto& d=candidate.r.diagnostics();
+   assert(v.heartRateValid&&v.bpm>=74&&v.bpm<=76&&!v.spo2Valid&&v.ratioMilli==0&&candidate.r.ratioMilli()==0);
+   assert(d.quality==Quality::HeartOnly&&d.detail.weakAttempt&&d.detail.rawRed==PiBand::Weak);
+   assert(d.detail.rawIr==(one?PiBand::Normal:PiBand::Weak)&&candidate.b.off()&&!candidate.m.started&&!candidate.r.awakeRequired());
+ }
+ for(int i=0;i<9;++i){Rig x;
+  if(i==0)x.b.veryWeakPulse=true;
+  if(i==1)x.b.highPulse=true;
+  if(i==2)x.b.weakMismatch=true;
+  if(i==3)x.b.weakAnti=true;
+  if(i==4)x.b.weakNoise=true;
+  if(i==5)x.b.contact=false;
+  if(i==6){x.b.weakPulse=true;x.m.moving=true;}
+  if(i==7)x.b.breakContact=true;
+  if(i==8)x.b.drift=true;
+  assert(x.r.start(0,true,true));x.run(20,20000);
+  assert(!x.r.view().heartRateValid&&!x.r.view().spo2Valid&&!x.r.ratioMilli()&&x.b.off()&&!x.m.started&&!x.r.awakeRequired());
+  if(i==0)assert(x.r.diagnostics().detail.rawRed==PiBand::BelowWeak);
+  if(i==1)assert(x.r.diagnostics().detail.rawRed==PiBand::High);
+  if(i==2||i==3)assert(x.r.diagnostics().detail.weakAttempt);
+ }
+ // IR-only fallback requires initially acceptable raw contact but absent
+ // RED pulse, independently strong IR autocorrelation and peak consensus,
+ // extra motion quiet, and never publishes R or automatic schedule proof.
+ Rig strictIr;strictIr.b.irOnly=true;assert(strictIr.r.start(0,true));strictIr.run(20,13000);
+ assert(!strictIr.r.view().heartRateValid&&strictIr.r.failure()==Failure::Signal);
+ Rig iris;iris.b.irOnly=true;assert(iris.r.start(0,true,true));iris.run(20,13000);
+ assert(iris.r.view().heartRateValid&&iris.r.view().bpm>=74&&iris.r.view().bpm<=76&&!iris.r.ratioMilli()&&!iris.r.view().spo2Valid);
+ assert(iris.r.diagnostics().quality==Quality::HeartIrOnly&&iris.r.diagnostics().detail.irAttempt&&iris.r.diagnostics().irQuiet&&iris.b.off());
+ Rig micro;micro.b.irOnly=true;micro.m.subtle=true;assert(micro.r.start(0,true,true));micro.run(20,13000);
+ assert(!micro.r.view().heartRateValid&&!micro.r.diagnostics().irQuiet&&micro.r.diagnostics().longest==500&&micro.b.off());
+ Rig unstable;unstable.b.irUnstable=true;assert(unstable.r.start(0,true,true));unstable.run(20,13000);
+ assert(!unstable.r.view().heartRateValid&&unstable.r.diagnostics().detail.irAttempt&&unstable.b.off());
+ // Manual-only, explicitly chosen ADC profile changes no LED, cadence or
+ // stop behavior. A background request for a fixed profile is rejected.
+ Rig a;
+ assert(!a.r.start(0,true,false,AdcChoice::Fixed4)&&!a.b.writes);
+ assert(!a.r.start(0,true,true,static_cast<AdcChoice>(99))&&!a.b.writes);
+ assert(a.r.start(0,true,true,AdcChoice::Fixed4));assert(a.b.reg[0x0a]==0x23&&a.b.reg[12]==38&&a.b.reg[13]==38);
+ a.run(20,13000);assert(a.r.view().heartRateValid&&a.r.diagnostics().adcChoice==AdcChoice::Fixed4&&a.b.off()&&!a.r.diagnostics().gainChanged);
+ assert(a.r.start(14000,true,true,AdcChoice::Fixed8));assert(a.b.reg[0x0a]==0x43&&a.b.reg[12]==38&&a.b.reg[13]==38);
+ a.r.cancel(14020);assert(a.b.off()&&!a.m.started);
+ Rig failure;failure.b.failGain=true;assert(!failure.r.start(0,true,true,AdcChoice::Fixed4));
+ assert(failure.b.off()&&!failure.m.started&&!failure.r.awakeRequired());
+}
+int main(){manualWrist();qualityRates();wrist();nominal();rejection();failures();startupGrace();cancel();stopFault();std::cout<<"PPG runtime: 9 groups PASS (manual weak HR only and ADC profile) (wrist gain/filter and safety); physical provenance path mocked, 75 bpm synthetic pulse, SpO2 invalid absent calibration\n";}

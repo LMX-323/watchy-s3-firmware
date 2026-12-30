@@ -1,0 +1,118 @@
+Final PR8 sensor experiment integration. Exact remote main 6a623e1292e51112527abef973f881fab5acd27c, tree d189d3356a69c78bcf4fea979b9f6a04e0a76f01, recovered after cloud reset and original global manifest verified.
+Frozen source overlays verified before merge: PPG b2828fbd4fb991231d43b96b4048c59fd926f43a61ba1537eb686b2b028b9d35 (10 paths); step 8a3810b678d6c5deba07903e6d710ab31d3efc0cad2d3baf1d8feba623eebe3f (9 paths); no source overlap. Public evidence sanitized to omit private device data, regenerated manifests. Source-only, no GitHub writes, user PC connection or physical flash.
+Pinned v011 ZIP SHA256 08241ef49f601ea4cc0a2391d6d15619fbad943cd60c886402e15d971401a372; MiteOS c133347aef9448abefb2ef005d660e6592de02c3; GFX d4720987895bc49bdb38beb9d3e288de8bd59078. Canonical 112 staged input file manifest 2f0cfb91f4a607ce8b14bc5111140759722bd12f4c6d4ac3cff700eca9c6a851. Arduino CLI 1.3.1/core3.3.5; exact FQBN esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,FlashMode=dio.
+Actual default and full five runtime compiled from fresh exact final source after reset, not prior PPG-only or checkpoint stages. Full five flags BLE/WIFI/STEPS/HEALTH/WEATHER, eight exact NVS wraps. Default no five flags but existing init wrapper. SDK power flags unchanged; no new wake owner.
+Actual all target: Sketch uses 1790383 bytes (56%) of program storage space. Maximum is 3145728 bytes.
+Global variables use 99508 bytes (30%) of dynamic memory, leaving 228172 bytes for local variables. Maximum is 327680 bytes.
+App bytes 1790688, SHA256 e439c148bc6a5d25bfc9415f92e980d4a53b44046ac9762329c43c34bbe27d25; ELF owner/guard checks passed; .rtc_noinit                 328   1342177840
+Actual default target: Sketch uses 820747 bytes (26%) of program storage space. Maximum is 3145728 bytes.
+Global variables use 54696 bytes (16%) of dynamic memory, leaving 272984 bytes for local variables. Maximum is 327680 bytes.
+App bytes 821056, SHA256 f0ec8009d7aad05cff93b41621a77633892e00f492a8d1efa5f382331c22ae21; ELF owner/guard checks passed; .rtc_noinit               216   1342177840
+PASS actual production staging: original BMA read-only hardware probe, single shared SensorI2c and ownership, stable USB PPG guard and scheduling, weather deferral, restart/deep-stop guards and single existing wake owner, exact 8 wrappers, Settings confirm, display SPI profile/rollback, power ledger RTC callback.
+PASS new staged check both manual-only sensor experiment guards (step profile isolated RAM count, journal legacy only, no BG/verification; PPG local USB next physical ADC only, manual weak pairs/IR only, ratio-required Auto cache/authorization).
+Final joint host suite and independently replayed public profile tests exit0. Synthetic/host tests not hardware measurement. Public community walking MAPE 27.70→8.45% on candidate tuning/evaluation reference, not independent blinded test; driving still produces counts, short start and weak strides remain hard. Non-public desk control passed by agent on both profiles, no private data/metadata included. No user count ratio calibration.
+Strict backward PPG 378 fixtures (54 accepted,324 rejected) identical old and new strict HR/R/validity. Experimental manual-only weak dual/IR candidate no validated SpO2, no HR-only automatic authorization and no raised LED/rate. Explicit legacy default step behavior preserved; experimental manual isolated. See combined-device-acceptance.md for physical A/B and safety sequence.
+PASS BMA hardware probe USB/owner/schedule guards, raw count never credited, no automatic invocation
+PASS staged single motion bus, stable USB PPG gate, scheduler order/lease, weather deferral, stop and restart/deep guards, existing wake owner and linker flags
+PASS exact staged Settings identity/family, coalesced async ACK dispatch, privacy cancellation and original visible BLE token gate.
+PASS USB-only profile gate, latched detach rollback after ACK, bounded streaming cadence and no-op wait.
+PASS power entry/read-only commands/RTC hook/USB/idle-stop guard; no added wake/IO in callback
+PASS staged actual manual-only weak/IR/ADC, no USB start, R-required auto/cache guard, 20s/LED/stop invariants
+PASS power entry/read-only commands/RTC hook/USB/idle-stop guard; no added wake/IO in callback
+PASS bounded reconnect, wrap, stable reset, trust loss and 500 rejected Modified; ANCS 2600, Note 248, TaskInbox 112, Reconnect 12 bytes
+ANCS privacy: 8 groups PASS, including all 24 in-flight byte splits
+bridge: 7 groups PASS; ANCS 2600 B, task inbox 112 B
+transport: 4 groups PASS (consent/bond/security, subscription order & fragmented allowlist, fail-closed/disconnect/stale callbacks, host-lost memory cleanup)
+pairing: 6 groups PASS (disabled default, explicit confirmation, trusted single peer, expiry & downgrade, revoke/retry, solicitation)
+PPG runtime: 9 groups PASS (manual weak HR only and ADC profile) (wrist gain/filter and safety); physical provenance path mocked, 75 bpm synthetic pulse, SpO2 invalid absent calibration
+PPG background: 6 groups PASS (manual gate, no catch-up, deep RTC, freshness, off/corruption/clock)
+PASS strict backward equivalence: 54 accepted and 324 rejected (378 fixtures), identical validity, HR, R, SpO2; manual fallbacks excluded
+maintenance: 384 render combinations PASS
+settings: 8 preference combinations, retention/corruption/safety gate, 16 renders PASS
+PASS: both menu page counters aligned within 1px of the left and right header labels.
+PASS: mixed-script optical centering, CJK/Date continuity, Latin-only grid label ink center, and four independent icon positions.
+PASS settings list navigation, read-only/action isolation, optional capabilities, bounded scrolling, back restoration, pairing actions, original display/maintenance values; 1034 render frames.
+grid-focus bound=748 pre=528 windows=2 old_total=2244 sparse_total=2024 wire100=179.5ms wire400=44.9ms sparse400=40.5ms
+grid-focus bound=1938 pre=528 windows=2 old_total=5814 sparse_total=4404 wire100=465.1ms wire400=116.3ms sparse400=88.1ms
+grid-focus bound=748 pre=528 windows=2 old_total=2244 sparse_total=2024 wire100=179.5ms wire400=44.9ms sparse400=40.5ms
+grid-pagination bound=2618 pre=1509 windows=4 old_total=7854 sparse_total=6745 wire100=628.3ms wire400=157.1ms sparse400=134.9ms
+grid-focus bound=748 pre=528 windows=2 old_total=2244 sparse_total=2024 wire100=179.5ms wire400=44.9ms sparse400=40.5ms
+grid-focus bound=1938 pre=528 windows=2 old_total=5814 sparse_total=4404 wire100=465.1ms wire400=116.3ms sparse400=88.1ms
+grid-focus bound=748 pre=528 windows=2 old_total=2244 sparse_total=2024 wire100=179.5ms wire400=44.9ms sparse400=40.5ms
+settings-focus bound=2688 pre=922 windows=3 old_total=8064 sparse_total=6298 wire100=645.1ms wire400=161.3ms sparse400=126.0ms
+settings-focus bound=1012 pre=874 windows=2 old_total=3036 sparse_total=2898 wire100=242.9ms wire400=60.7ms sparse400=58.0ms
+settings-focus bound=1012 pre=874 windows=2 old_total=3036 sparse_total=2898 wire100=242.9ms wire400=60.7ms sparse400=58.0ms
+settings-scroll bound=2714 pre=611 windows=4 old_total=8142 sparse_total=6039 wire100=651.4ms wire400=162.8ms sparse400=120.8ms
+settings-family-enter bound=3384 pre=1147 windows=7 old_total=10152 sparse_total=7915 wire100=812.2ms wire400=203.0ms sparse400=158.3ms
+settings-family-back bound=3384 pre=1147 windows=7 old_total=10152 sparse_total=7915 wire100=812.2ms wire400=203.0ms sparse400=158.3ms
+PASS actual grid/Settings changed-byte plans cover the frame, unchanged renderer pixels retained.
+PASS real UI entry Steps menu/start/stop, unknown vs measured zero, actual count, both primary faces omit unmarked partial data, show explicit sampled marker
+PASS actual Health UI entry, manual start/cancel, result ratio, invalid SpO2 hidden, stop-unverified screen
+PASS actual stock/rounded face weather rendering with simultaneous health/steps; icons and digits stay in weather lane.
+PASS exact PR6 notice rendering/navigation: both badges retain all temperature pixels, weather restore, five battery observations, 3 rows, 8-cache scroll, detail pagination, UID reorder/delete, disconnect and UTF-8
+BLE renderer 64 bounded fixtures passed
+maintenance: 384 render combinations PASS
+settings: 8 preference combinations, retention/corruption/safety gate, 16 renders PASS
+PASS: both menu page counters aligned within 1px of the left and right header labels.
+PASS: mixed-script optical centering, CJK/Date continuity, Latin-only grid label ink center, and four independent icon positions.
+PASS settings list navigation, read-only/action isolation, optional capabilities, bounded scrolling, back restoration, pairing actions, original display/maintenance values; 1034 render frames.
+PASS 1440 times, 366 dates, unset time. White/light/dark/black 33576/583/590/5251
+PASS SPI rate/bounded bulk trial, sparse RAM prep, single optical activation, full dual-bank recovery, exact random coverage, gray and rollback.
+PASS Settings family root/subpage/return, equal no-op, ACK identity, age/count/area, privacy/mode/gray/deep/disabled/fault.
+PASS page-aware partial: 260 same-page large updates, age/count bypass, identical transitions, settings subpages, home guards, gray and deep safeguards.
+6/6 groups PASS: dirty bytes, exact default full, awake two-bank sync and hibernate/reinit, periodic/opt-in/full, C2 disabled and test patterns, BUSY faults and clock wrap.
+PASS four-gray LUT, RAM polarity, snapshots, low-bit changes, mono recovery, test swatches and BUSY fault.
+Ran 18 tests in 0.141s
+Ran 8 tests in 0.829s
+walk30 30
+irreg30 28
+weak30 15
+slow30 22
+fast30 29
+short4 0
+short6 0
+short8 8
+short12 12
+DROP every5th 30 GAP 320ms 29
+PASS deterministic synthetic gait/short-walk/office/static/dropped-frame checks; weak/short limitations remain
+PASS battery rough & calibrated bands, hysteresis, saturation 3134, USB/charge, RTC cache and OFF retention
+PASS BAT CAL INFO/CHECK command targets have no hardware or journal side effects
+PASS battery runtime default ON, no USB sampling, interval, RTC OFF, saturation, raw diagnostic rate
+PASS cold startup, verified deep, USB/RX history, 20s stable disconnect, millis rollover, all 9 mid-batch reconnects, final recheck, BAT RAW/OFF
+PASS one-shot wake, held/bounced, staggered chord arbitration, short taps, millis wrap, down awake-only
+PASS CRC, deep-only retention, timer/EXT1 plausibility, cold reset and midnight, range
+PASS warm/deep continuity, power/brownout fail closed, rollback, explicit OFF, invalid time and host recovery, safety lock
+PASS sleep gating on USB, keys, valid time, confirmed current-minute frame, idle, grace and minimum interval
+PASS sleep policy tests
+PASS actual debounce and coalesced logical focus during BUSY, held confirm dispatch once.
+PASS one-shot Settings confirm: move-then-ACK, open/toggle, immediate stable, repetition, focus/option/page/chord cancellation, timeout, BLE/WiFi security.
+PASS private-frame erase: visible/in-flight only, one latch, ordinary status unchanged, ACK and passkey
+PASS weather provider mapping, short USB records, TTL, timestamp checks, RTC CRC/restore.
+PASS power ledger overlapping flags, rollover, trusted matching deep sequence, CRC, reset, rejected/warm/corrupt retention, saturation
+PASS independent three-point voltage review, no saturation extrapolation, unknown charge, partial span, malformed input, no calibration state change
+PASS BMA HW inspect: read-only bus (no write API), idle/ID ambiguity, exact initialized state gate, raw little-endian non-credit, change/reset/read-fault rejection, bounded read count
+periodic 20s replay 36 steps
+PASS clocked 25Hz DRDY all 8 phases: 148-151/150 observations in six seconds; long-gap counted, no duplicate or phantom step
+PASS explicit RTC background modes, interval/continuous, bounded burst, untrusted reset, no background self-authorization
+PASS BMA422 ID-only gate, data ready, zero/unknown, cadence, shared motion, journal, cross-day, bounded stop, warm recovery and fault latch
+PASS actual cJSON weather parser: signed provider strings, complete document, malformed/oversize values, depth bound.
+synthetic 25Hz 4 [(0, 0), (0, 0)]
+synthetic 25Hz 6 [(0, 0), (0, 0)]
+synthetic 25Hz 8 [(8, 8), (8, 8)]
+synthetic 25Hz 12 [(12, 12), (12, 12)]
+synthetic 25Hz 30 [(30, 30), (30, 30)]
+synthetic 25Hz slow [(30, 30), (30, 30)]
+synthetic 25Hz weak [(15, 15), (26, 26)]
+synthetic 25Hz fast [(30, 30), (30, 30)]
+PASS actual StepEstimator and optional external profile tests
+synthetic 25Hz 4 [(0, 0), (0, 0)]
+synthetic 25Hz 6 [(0, 0), (0, 0)]
+synthetic 25Hz 8 [(8, 8), (8, 8)]
+synthetic 25Hz 12 [(12, 12), (12, 12)]
+synthetic 25Hz 30 [(30, 30), (30, 30)]
+synthetic 25Hz slow [(30, 30), (30, 30)]
+synthetic 25Hz weak [(15, 15), (26, 26)]
+synthetic 25Hz fast [(30, 30), (30, 30)]
+walking trace MAPE, 14 traces (community labels, not independent clinical study) 27.7 8.45
+PASS actual StepEstimator and optional external profile tests
+Default D67 image pinned hash bda627eb7c907e36cc8ace8762d1adfa9e3907815576927d2c37b2b3589cdb2a verified. No actual human sensor validation, physical power/latency/connection measurements or device burn done.

@@ -1,0 +1,45 @@
+synthetic 25Hz 4 [(0, 0), (0, 0)]
+synthetic 25Hz 6 [(0, 0), (0, 0)]
+synthetic 25Hz 8 [(8, 8), (8, 8)]
+synthetic 25Hz 12 [(12, 12), (12, 12)]
+synthetic 25Hz 30 [(30, 30), (30, 30)]
+synthetic 25Hz slow [(30, 30), (30, 30)]
+synthetic 25Hz weak [(15, 15), (26, 26)]
+synthetic 25Hz fast [(30, 30), (30, 30)]
+synthetic drop [(30, 30), (30, 30)]
+synthetic gap [(26, 26), (26, 26)]
+public,reference,legacy,prominence (native timestamps, 8192 counts/g converted to integer mg)
+100.csv,100,99,112
+100_1.csv,100,102,110
+100_2.csv,100,102,110
+100_3.csv,100,97,102
+100_4.csv,100,56,88
+100_5.csv,100,55,95
+100_6.csv,100,58,97
+100_7.csv,100,63,89
+HughB-walk-1834.csv,1834,1051,1796
+HughB-walk-2331.csv,2331,1615,2316
+HughB-walk-2350.csv,2350,1253,2229
+HughB-walk-6605.csv,6605,3676,4973
+HughB-walk-a3070-b3046.csv,3070,2063,2863
+HughB-walk-a10021-b10248.csv,10021,8562,8619
+HughB-drive-29min-0.csv,0,25,20
+HughB-drive-36min-0.csv,0,12,11
+HughB-drive-a3-b136.csv,3,0,0
+HughB-drive-18.csv,18,0,0
+HughB-work-0.csv,0,0,0
+HughB-work-66.csv,66,54,43
+HughB-general-a260-b573.csv,260,211,202
+HughB-housework-a958-b2658.csv,958,368,321
+HughB-mixed-390.csv,390,264,276
+MrPloppy-stationary-0.csv,0,0,0
+HughB-static-0.csv,0,0,0
+HughB-nosteps1.csv,0,0,0
+HughB-nosteps2.csv,0,0,0
+HughB-nosteps3.csv,0,0,0
+walking trace MAPE, 14 traces (community labels, not independent clinical study) 27.7 8.45
+Non-public sedentary robustness controls passed in both profiles; individual source metadata and raw values omitted.
+PASS actual StepEstimator and optional external profile tests
+PASS previous legacy synthetic stress (regular30, irregular28, weak15, slow22, fast29, short4/6/8/12=0/0/8/12, drops safe).
+PASS actual owner runtime: 8x DRDY phases 148–151/150, shared motion, safe restore, RTC, experimental manual-only and independent volatile count preserved legacy journal, no experimental background authorization.
+PASS staged all-five combined entry test (BLE/WiFi/steps/health/weather + display/notification and eight NVS guards), hardware probe read-only. Full target link delegated to integration; independent source stage does not claim linked binary.

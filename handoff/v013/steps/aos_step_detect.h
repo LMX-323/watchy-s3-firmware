@@ -44,6 +44,8 @@
 typedef struct {uint32_t candidates,amplitudeRejects,cadenceRejects,deferredPeaks,lostRuns,qualifiedRuns,credited;} aos_step_stats_t;
 typedef struct {
     bool     started;
+    bool     adaptive; /* opt-in measured peak prominence after legacy gate */
+    float    trough;
     uint32_t prev_t;
     float    g;             /* gravity estimate, g */
     float    lp;            /* smoothed dynamic part */
@@ -63,6 +65,7 @@ typedef struct {
 } aos_step_detect_t;
 
 void aos_step_detect_init(aos_step_detect_t *d);
+void aos_step_detect_init_profile(aos_step_detect_t *d, bool adaptive);
 
 /* One sample: the poll's time in ms and the acceleration magnitude in g.
  * Returns 0, 1, or the number of buffered candidates upon confirmation. */

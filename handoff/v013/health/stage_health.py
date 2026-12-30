@@ -51,6 +51,7 @@ ppgbg::Schedule ppgSchedule;
 ppgbg::Sample healthMinuteSample{};
 uint64_t healthPublishedMinute=UINT64_MAX;
 bool healthBackgroundActive=false,healthManualActive=false,healthInteraction=false;
+ppg::AdcChoice nextManualAdc=ppg::AdcChoice::Auto;
 uint32_t healthLastInteraction=0;''')
     edit('void action(uint8_t mask){','''bool healthPowerSafe(){
   return sleep.usbConnected()||!state.batteryBarsKnown||state.batteryBars>0;
@@ -138,7 +139,9 @@ bool beginHealthMeasurement(bool bg){
   // Pause only a scheduled/continuous step owner, never an explicit manual session.
   if(stepRuntime.running()&&stepRuntime.backgroundRunning())stepPauseBackground();
   if(stepRuntime.running()||stepRuntime.unsafe()||!healthAllowed())return false;
-  const bool ok=healthRuntime.start(millis(),true);
+  const auto adc=bg?ppg::AdcChoice::Auto:nextManualAdc;
+  if(!bg)nextManualAdc=ppg::AdcChoice::Auto; // one physical session only
+  const bool ok=healthRuntime.start(millis(),true,!bg,adc);
   healthBackgroundActive=bg&&ok;healthManualActive=!bg&&ok;
   return ok;
 }
@@ -156,7 +159,7 @@ void healthBackgroundTick(uint64_t epoch){
   healthRuntime.poll(millis(),healthBackgroundActive?healthBackgroundAllowed():healthAllowed());
   if(!healthRuntime.active()&&(healthBackgroundActive||healthManualActive)){
     const auto& v=healthRuntime.view();
-    if(!healthRuntime.awakeRequired()&&v.sampleFresh&&v.heartRateValid&&v.ratioMilli){
+    if(!healthRuntime.awakeRequired()&&v.sampleFresh&&v.heartRateValid&&v.ratioMilli&&healthRuntime.diagnostics().adcChoice==ppg::AdcChoice::Auto){
       if(healthManualActive)ppgSchedule.verifyManual(epoch,v.bpm,v.ratioMilli,true);
       ppgSchedule.accept(epoch,v.bpm,v.ratioMilli,true);saveHealthSchedule();
     }
@@ -205,7 +208,14 @@ void action(uint8_t mask){''')
     edit('if(!enabled||renderFault||panel.fault()||panel.busy()||dirty||pendingPartial||patternMode||stepRuntime.awakeRequired()||!panel.prepareSleep())',
          'if(healthRuntime.awakeRequired()||!enabled||renderFault||panel.fault()||panel.busy()||dirty||pendingPartial||patternMode||stepRuntime.awakeRequired()||!panel.prepareSleep())')
     edit('  else if(!strcmp(b,"BAT RAW")){','''  else if(!strcmp(b,"HEALTH OFF")||!strcmp(b,"HEALTH BG OFF")){
-    stopHealthBackground();healthRuntime.cancel(millis());healthManualActive=false;healthConfigure(0);syncHealth();
+    nextManualAdc=ppg::AdcChoice::Auto;stopHealthBackground();healthRuntime.cancel(millis());healthManualActive=false;healthConfigure(0);syncHealth();
+  }
+  else if(!strcmp(b,"HEALTH ADC AUTO")||!strcmp(b,"HEALTH ADC 8")||!strcmp(b,"HEALTH ADC 4")){
+    if(!sleep.usbConnected()||healthRuntime.awakeRequired()||stepRuntime.awakeRequired()||ppgSchedule.interval()||!healthAllowed()){
+      Serial.println("HEALTH ADC rejected: USB, idle, HEALTH BG OFF required");return;
+    }
+    nextManualAdc=!strcmp(b,"HEALTH ADC 4")?ppg::AdcChoice::Fixed4:!strcmp(b,"HEALTH ADC 8")?ppg::AdcChoice::Fixed8:ppg::AdcChoice::Auto;
+    Serial.println("HEALTH ADC: next physical manual session only; no LED or sampling-frequency change");
   }
   else if(!strcmp(b,"HEALTH BG UNKNOWN ON")||!strcmp(b,"HEALTH BG UNKNOWN OFF")){
     const bool on=!strcmp(b,"HEALTH BG UNKNOWN ON");
@@ -226,6 +236,10 @@ void action(uint8_t mask){''')
     unsigned(pd.adcConfig),unsigned(pd.gainChanged),unsigned(pd.motionMissing),unsigned(pd.motionGate),
     unsigned(pd.lowRed),unsigned(pd.lowIr),unsigned(pd.highRed),unsigned(pd.highIr),unsigned(pd.accepted),
     unsigned(pd.windowResets),unsigned(pd.longest),unsigned(pd.quality));
+  const auto& qd=pd.detail;
+  Serial.printf("PPG AMP raw_red=%u raw_ir=%u filtered_red=%u filtered_ir=%u half1_red=%u half1_ir=%u half2_red=%u half2_ir=%u weak_attempt=%d ir_attempt=%d ir_quiet=%d adc_choice=%u next_manual_adc=%u\\n",
+    unsigned(qd.rawRed),unsigned(qd.rawIr),unsigned(qd.filteredRed),unsigned(qd.filteredIr),unsigned(qd.half1Red),unsigned(qd.half1Ir),
+    unsigned(qd.half2Red),unsigned(qd.half2Ir),qd.weakAttempt,qd.irAttempt,pd.irQuiet,unsigned(pd.adcChoice),unsigned(nextManualAdc));
   Serial.printf("PPG BG interval_min=%u manual_verified=%d awake_window=%d unknown_battery_allowed=%d\\n",unsigned(ppgSchedule.interval()),ppgSchedule.verified(),healthBackgroundActive,ppgSchedule.allowUnknownBattery());''')
     edit('bool stepSafe(){return enabled', 'bool stepSafe(){return !healthRuntime.awakeRequired()&&enabled')
     edit('  lab::restoreSteps();','  lab::restoreSteps();\n  if(lab::boardOK()){lab::healthRuntime.recover(millis());lab::restoreHealthSchedule();}')
