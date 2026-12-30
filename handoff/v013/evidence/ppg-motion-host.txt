@@ -1,0 +1,124 @@
+Watchy-S3 PPG timing candidate — host evidence (synthetic inputs only)
+Baseline a874fefb1f8b6eb50005a3ab4c136dff2652b7ad tree 4cd4ae7ef27ad1a54a1246cea83dcebb737b9938
+Actual stage_v013 all five runtime flags and default; all original portable tests unchanged except the stale screenshot SHA.
+Initial test harness default textual assertion overlooked original preprocessor guards; final assertion checks feature flags and new hooks.
+Initial generic host mock invocation for settings/BMA/WiFi used wrong flags/include precedence; corrected and rerun.
+Original settings_list.hpp has an existing misleading-indentation warning: test used -Wno-error=misleading-indentation, other warnings errors.
+=== Staging, owner, safety, strict/backward, radio, protocol, power, sensor, USB and synthetic algorithm tests ===
+PASS BMA hardware probe USB/owner/schedule guards, raw count never credited, no automatic invocation
+PASS staged single motion bus, stable USB PPG gate, scheduler order/lease, weather deferral, stop and restart/deep guards, existing wake owner and linker flags
+PASS power entry/read-only commands/RTC hook/USB/idle-stop guard; no added wake/IO in callback
+PASS staged actual manual-only weak/IR/ADC, no USB start, R-required auto/cache guard, 20s/LED/stop invariants
+PASS both actual staged experimental sensor guards: RAM-only step result, legacy RTC untouched, manual-only profile/no background authorization, ADC one-shot, R-required automatic cache, shared bus and no new wake
+PASS exact staged Settings identity/family, coalesced async ACK dispatch, privacy cancellation and original visible BLE token gate.
+PASS USB-only profile gate, latched detach rollback after ACK, bounded streaming cadence and no-op wait.
+PASS power entry/read-only commands/RTC hook/USB/idle-stop guard; no added wake/IO in callback
+PASS exact original MotionGate limits/state (4000 deterministic samples plus boundary/fault vectors)
+PASS actual baseline 20ms-gated motion servicing fails 18ms-loop fixture (longest=9); new independent service passes 8 BMA phases
+PASS actual stalls: real >60ms gap resets window; 5/6-pair backlog drained in <=24B transactions, recovery requires new 500 pairs; repeated gaps reject
+PASS timing detail: late poll, ambient, POR, overflow, bad pointer, full ambiguity, backlog, no data, pointer/FIFO I/O
+PASS direct real-owner contact/magnitude/delta/missing-data rejection, bounded timeout and verified restore
+PASS one manual warming frame, no new intermediate/background frame and immediate terminal/cancel eligibility
+PPG runtime: 9 groups PASS (manual weak HR only and ADC profile) (wrist gain/filter and safety); physical provenance path mocked, 75 bpm synthetic pulse, SpO2 invalid absent calibration
+PPG background: 6 groups PASS (manual gate, no catch-up, deep RTC, freshness, off/corruption/clock)
+ANCS privacy: 8 groups PASS, including all 24 in-flight byte splits
+transport: 4 groups PASS (consent/bond/security, subscription order & fragmented allowlist, fail-closed/disconnect/stale callbacks, host-lost memory cleanup)
+PASS bounded reconnect, wrap, stable reset, trust loss and 500 rejected Modified; ANCS 2600, Note 248, TaskInbox 112, Reconnect 12 bytes
+ANCS privacy: 8 groups PASS, including all 24 in-flight byte splits
+transport: 4 groups PASS (consent/bond/security, subscription order & fragmented allowlist, fail-closed/disconnect/stale callbacks, host-lost memory cleanup)
+PASS battery rough & calibrated bands, hysteresis, saturation 3134, USB/charge, RTC cache and OFF retention
+PASS independent three-point voltage review, no saturation extrapolation, unknown charge, partial span, malformed input, no calibration state change
+PASS BAT CAL INFO/CHECK command targets have no hardware or journal side effects
+PASS battery runtime default ON, no USB sampling, interval, RTC OFF, saturation, raw diagnostic rate
+PASS cold startup, verified deep, USB/RX history, 20s stable disconnect, millis rollover, all 9 mid-batch reconnects, final recheck, BAT RAW/OFF
+PASS one-shot wake, held/bounced, staggered chord arbitration, short taps, millis wrap, down awake-only
+PASS CRC, deep-only retention, timer/EXT1 plausibility, cold reset and midnight, range
+PASS warm/deep continuity, power/brownout fail closed, rollback, explicit OFF, invalid time and host recovery, safety lock
+PASS sleep gating on USB, keys, valid time, confirmed current-minute frame, idle, grace and minimum interval
+PASS sleep policy tests
+PASS private-frame erase: visible/in-flight only, one latch, ordinary status unchanged, ACK and passkey
+PASS power ledger overlapping flags, rollover, trusted matching deep sequence, CRC, reset, rejected/warm/corrupt retention, saturation
+PASS weather provider mapping, short USB records, TTL, timestamp checks, RTC CRC/restore.
+Wi-Fi bounded credential parser PASS
+periodic 20s replay 36 steps
+PASS clocked 25Hz DRDY all 8 phases: 148-151/150 observations in six seconds; long-gap counted, no duplicate or phantom step
+PASS explicit RTC background modes, interval/continuous, bounded burst, untrusted reset, no background self-authorization
+PASS BMA422 ID-only gate, data ready, zero/unknown, cadence, shared motion, journal, cross-day, bounded stop, warm recovery and fault latch
+PASS strict backward equivalence: 54 accepted and 324 rejected (378 fixtures), identical validity, HR, R, SpO2; manual fallbacks excluded
+PASS actual cJSON weather parser: signed provider strings, complete document, malformed/oversize values, depth bound.
+Ran 18 tests in 0.006s
+Ran 8 tests in 0.039s
+walk30 30
+irreg30 28
+weak30 15
+slow30 22
+fast30 29
+short4 0
+short6 0
+short8 8
+short12 12
+DROP every5th 30 GAP 320ms 29
+PASS deterministic synthetic gait/short-walk/office/static/dropped-frame checks; weak/short limitations remain
+synthetic 25Hz 4 [(0, 0), (0, 0)]
+synthetic 25Hz 6 [(0, 0), (0, 0)]
+synthetic 25Hz 8 [(8, 8), (8, 8)]
+synthetic 25Hz 12 [(12, 12), (12, 12)]
+synthetic 25Hz 30 [(30, 30), (30, 30)]
+synthetic 25Hz slow [(30, 30), (30, 30)]
+synthetic 25Hz weak [(15, 15), (26, 26)]
+synthetic 25Hz fast [(30, 30), (30, 30)]
+synthetic drop [(30, 30), (30, 30)]
+synthetic gap [(26, 26), (26, 26)]
+PASS actual StepEstimator and optional external profile tests
+PASS actual combined entry service, ACK/request ordering, cancel path, aggregate USB diagnostics and default isolation
+PASS actual debounce and coalesced logical focus during BUSY, held confirm dispatch once.
+PASS one-shot Settings confirm: move-then-ACK, open/toggle, immediate stable, repetition, focus/option/page/chord cancellation, timeout, BLE/WiFi security.
+PASS BMA HW inspect: read-only bus (no write API), idle/ID ambiguity, exact initialized state gate, raw little-endian non-credit, change/reset/read-fault rejection, bounded read count
+Wi-Fi runtime mock: physical window, RAM storage order, live link/IP, timeout, stop & ambiguous failure, no credential output PASS
+=== Combined UI and real panel-controller host tests ===
+=== test_maintenance
+maintenance: 384 render combinations PASS
+=== test_display_settings
+settings: 8 preference combinations, retention/corruption/safety gate, 16 renders PASS
+=== test_alignment
+PASS: both menu page counters aligned within 1px of the left and right header labels.
+PASS: mixed-script optical centering, CJK/Date continuity, Latin-only grid label ink center, and four independent icon positions.
+=== test_settings_list
+PASS settings list navigation, read-only/action isolation, optional capabilities, bounded scrolling, back restoration, pairing actions, original display/maintenance values; 1034 render frames.
+=== test_face_d
+PASS 1440 times, 366 dates, unset time. White/light/dark/black 33731/583/590/5096
+=== test_speed_ui
+PASS actual grid/Settings changed-byte plans cover the frame, unchanged renderer pixels retained.
+=== test_step_ui
+PASS real UI entry Steps menu/start/stop, unknown vs measured zero, actual count, both primary faces omit unmarked partial data, show explicit sampled marker
+=== test_health_ui
+PASS actual Health UI entry, manual start/cancel, result ratio, invalid SpO2 hidden, stop-unverified screen
+=== test_weather_view
+PASS actual stock/rounded face weather rendering with simultaneous health/steps; icons and digits stay in weather lane.
+=== test_notice_list
+PASS exact PR6 notice rendering/navigation: both badges retain all temperature pixels, weather restore, five battery observations, 3 rows, 8-cache scroll, detail pagination, UID reorder/delete, disconnect and UTF-8
+=== test_ble_view
+BLE renderer 64 bounded fixtures passed
+PASS SPI rate/bounded bulk trial, sparse RAM prep, single optical activation, full dual-bank recovery, exact random coverage, gray and rollback.
+PASS Settings family root/subpage/return, equal no-op, ACK identity, age/count/area, privacy/mode/gray/deep/disabled/fault.
+PASS page-aware partial: 260 same-page large updates, age/count bypass, identical transitions, settings subpages, home guards, gray and deep safeguards.
+6/6 groups PASS: dirty bytes, exact default full, awake two-bank sync and hibernate/reinit, periodic/opt-in/full, C2 disabled and test patterns, BUSY faults and clock wrap.
+PASS four-gray LUT, RAM polarity, snapshots, low-bit changes, mono recovery, test swatches and BUSY fault.
+=== Exact baseline image ===
+Unmodified staged baseline and candidate have byte-identical dep_src/ and Zhiyu/src/. Independently rendered 200x200 face PGM results compare byte-for-byte.
+Legacy stale expected value bda627eb7c907e36cc8ace8762d1adfa9e3907815576927d2c37b2b3589cdb2a did not equal baseline or candidate.
+Actual verified baseline & candidate SHA256 4d3c75a3631dbccf54e1e063b14a4d3088a246aabc61d7e323b79540be4f1652
+maintenance: 384 render combinations PASS
+settings: 8 preference combinations, retention/corruption/safety gate, 16 renders PASS
+PASS: both menu page counters aligned within 1px of the left and right header labels.
+PASS: mixed-script optical centering, CJK/Date continuity, Latin-only grid label ink center, and four independent icon positions.
+PASS settings list navigation, read-only/action isolation, optional capabilities, bounded scrolling, back restoration, pairing actions, original display/maintenance values; 1034 render frames.
+PASS 1440 times, 366 dates, unset time. White/light/dark/black 33731/583/590/5096
+PASS SPI rate/bounded bulk trial, sparse RAM prep, single optical activation, full dual-bank recovery, exact random coverage, gray and rollback.
+PASS Settings family root/subpage/return, equal no-op, ACK identity, age/count/area, privacy/mode/gray/deep/disabled/fault.
+PASS page-aware partial: 260 same-page large updates, age/count bypass, identical transitions, settings subpages, home guards, gray and deep safeguards.
+6/6 groups PASS: dirty bytes, exact default full, awake two-bank sync and hibernate/reinit, periodic/opt-in/full, C2 disabled and test patterns, BUSY faults and clock wrap.
+PASS four-gray LUT, RAM polarity, snapshots, low-bit changes, mono recovery, test swatches and BUSY fault.
+Candidate face.pgm: OK
+PASS original vs integrated stock: all 200,000 pixels exact outside intentionally redesigned radio/battery lane
+No human measurement, actual sensor accuracy, physical timings/power, or device flash validated.

@@ -237,10 +237,31 @@ void action(uint8_t mask){''')
     unsigned(pd.lowRed),unsigned(pd.lowIr),unsigned(pd.highRed),unsigned(pd.highIr),unsigned(pd.accepted),
     unsigned(pd.windowResets),unsigned(pd.longest),unsigned(pd.quality));
   const auto& qd=pd.detail;
+  Serial.printf("PPG MOT samples=%u read_failure=%u age=%u gap_gate=%u gap_observed=%u clock=%u magnitude=%u delta=%u implausible=%u unsettled=%u max_gap_ms=%u reset_motion=%u reset_optical=%u discarded=%u\\n",
+    unsigned(pd.motionSamples),unsigned(pd.motionReadFailure),unsigned(pd.motionAge),unsigned(pd.motionGap),unsigned(pd.motionGapObserved),unsigned(pd.motionClock),
+    unsigned(pd.motionMagnitude),unsigned(pd.motionDelta),unsigned(pd.motionImplausible),unsigned(pd.motionUnsettled),unsigned(pd.maxMotionGap),
+    unsigned(pd.resetMotion),unsigned(pd.resetOptical),unsigned(pd.discardedMotion));
+  Serial.printf("PPG TIME detail=%u max_loop_ms=%u max_poll_ms=%u fifo_max=%u fifo_empty=%u fifo_catchup=%u\\n",
+    unsigned(pd.timing),unsigned(pd.maxLoopGap),unsigned(pd.maxPollGap),unsigned(pd.fifoMax),unsigned(pd.fifoEmpty),unsigned(pd.fifoCatchup));
   Serial.printf("PPG AMP raw_red=%u raw_ir=%u filtered_red=%u filtered_ir=%u half1_red=%u half1_ir=%u half2_red=%u half2_ir=%u weak_attempt=%d ir_attempt=%d ir_quiet=%d adc_choice=%u next_manual_adc=%u\\n",
     unsigned(qd.rawRed),unsigned(qd.rawIr),unsigned(qd.filteredRed),unsigned(qd.filteredIr),unsigned(qd.half1Red),unsigned(qd.half1Ir),
     unsigned(qd.half2Red),unsigned(qd.half2Ir),qd.weakAttempt,qd.irAttempt,pd.irQuiet,unsigned(pd.adcChoice),unsigned(nextManualAdc));
   Serial.printf("PPG BG interval_min=%u manual_verified=%d awake_window=%d unknown_battery_allowed=%d\\n",unsigned(ppgSchedule.interval()),ppgSchedule.verified(),healthBackgroundActive,ppgSchedule.allowUnknownBattery());''')
     edit('bool stepSafe(){return enabled', 'bool stepSafe(){return !healthRuntime.awakeRequired()&&enabled')
     edit('  lab::restoreSteps();','  lab::restoreSteps();\n  if(lab::boardOK()){lab::healthRuntime.recover(millis());lab::restoreHealthSchedule();}')
+    path.write_text(text)
+
+def patch_frame_service(path):
+    """Run last: existing refresh/sleep overlays still own hardware and ACKs."""
+    text=path.read_text()
+    def edit(a,b):
+        nonlocal text
+        if text.count(a)!=1:raise SystemExit('health frame service drift: '+a[:100])
+        text=text.replace(a,b)
+    # The panel state machine continues ticking/acknowledging; only the
+    # expensive construction/submission of a *new* intermediate frame waits.
+    edit('if(!renderFault&&!panel.fault()&&!panel.busy()&&dirty&&esp_timer_get_time()>=nextDraw){',
+         'if(!renderFault&&!panel.fault()&&!panel.busy()&&dirty&&esp_timer_get_time()>=nextDraw&&healthRuntime.frameAllowed(millis())){')
+    edit('++drawnRevision;submittedEpoch=epoch;',
+         'healthRuntime.frameSubmitted();++drawnRevision;submittedEpoch=epoch;')
     path.write_text(text)
