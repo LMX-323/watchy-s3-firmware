@@ -1,0 +1,44 @@
+Post-privacy integrated candidate; base main 7639e6eab32357914b289d9e3882314f25ee739b, exact PR2 00004972d99c772ccc942d0567883a7453bd6053 + PR3 879dea14d824e459c9add5936c12f4efa48e02ab, settings, Wi-Fi, page-aware refresh, final BLE privacy patch (all source overlays). No actual target flash, hardware use, laptop access, pairing, connectivity, or measured battery accuracy. Source-only candidate for local Codex acceptance, not main/release.
+
+Pinned staging: v0.11 exact canonical 112 files / 2f0cfb91f4a607ce8b14bc5111140759722bd12f4c6d4ac3cff700eca9c6a851; MiteOS c133347aef9448abefb2ef005d660e6592de02c3; Adafruit-GFX d4720987895bc49bdb38beb9d3e288de8bd59078. All three staging modes passed: integrated + BLE + Wi-Fi, integrated default, legacy stock. Stage order BLE privacy -> WiFi -> settings -> refresh. Arduino CLI 1.3.1 / esp32 core 3.3.5, ESP32-S3 USBMode=hwcdc, CDCOnBoot=cdc, FlashSize=16M, PartitionScheme=app3M_fat9M_16MB, PSRAM=disabled, FlashMode=dio.
+
+Actual final all-feature target PASS. Program storage 1,522,375/3,145,728 B (48%); static RAM 84,788/327,680 B (25%). App-only artifact 1,522,688 bytes, SHA256 5ee842a92b50deeda95b943946eff7f6b7ee3eddccdea0a1e6e888539876be6f. Actual final default target PASS. Program storage 808,799/3,145,728 B (25%); RAM 52,936/327,680 B (16%). App-only artifact 809,104 bytes SHA256 e6950634ed32c40d072baf4ba9aa07004393e89e418f767bbb6426649cbe867f. Hashes are for this Linux build; local path/SDK differences may alter them; compare local compiled app to actual readback, not to these hashes.
+
+Wi-Fi integrated link_flags.txt exactly matched wifi_link_flags.txt (all 8 wrappers). Final ELF has __wrap_nvs_flash_init and __wrap_nvs_open, all seven volatile proof references lab::wifiNvsLinkGuard()::g1..g7, BLE and Wi-Fi owners. Default ELF no BLE/WiFi owners or privacy-frame guard. Negative omission of guard flags independently tested by Wi-Fi source agent (all 7 unresolved __real_nvs_* refs, see wifi-runtime.txt); not rerun for final integrated target. No assertion that SDK internal storage behavior is physically proven; verify pre/post NVS unchanged in local acceptance.
+
+Host regressions below ran after final privacy overlay. Source archive remains unchanged. Private-frame guard records only selected note UID and presence, plus passkey token, not text. Normal same-page updates never invoke privacy full-refresh rule; explicit content revocation, disconnected/untrusted state, or disappearing passkey only when a private frame was visible/in flight requests one safety erase through confirmed ACK. No network credentials or notification body printed.
+maintenance: 384 render combinations PASS
+settings: 8 preference combinations, retention/corruption/safety gate, 16 renders PASS
+PASS: both menu page counters aligned within 1px of the left and right header labels.
+PASS: mixed-script optical centering, CJK/Date continuity, Latin-only grid label ink center, and four independent icon positions.
+PASS settings list navigation, read-only/action isolation, optional capabilities, bounded scrolling, back restoration, pairing actions, original display/maintenance values; 1034 render frames.
+PASS 1440 times, 366 dates, unset time. White/light/dark/black 33368/591/604/5437
+PASS page-aware partial: 260 same-page large updates, age/count bypass, identical transitions, settings subpages, home guards, gray and deep safeguards.
+6/6 groups PASS: dirty bytes, exact default full, awake two-bank sync and hibernate/reinit, periodic/opt-in/full, C2 disabled and test patterns, BUSY faults and clock wrap.
+PASS four-gray LUT, RAM polarity, snapshots, low-bit changes, mono recovery, test swatches and BUSY fault.
+<host-render>/face.pgm: OK
+PASS original and integrated stock defaults: 5 x 40,000 pixels exact
+BLE renderer 64 bounded fixtures passed
+PASS one-shot wake, held/bounced, staggered chord arbitration, short taps, millis wrap, down awake-only
+PASS CRC, deep-only retention, timer/EXT1 plausibility, cold reset and midnight, range
+PASS warm/deep continuity, power/brownout fail closed, rollback, explicit OFF, invalid time and host recovery, safety lock
+PASS sleep gating on USB, keys, valid time, confirmed current-minute frame, idle, grace and minimum interval
+PASS sleep policy tests
+..................
+----------------------------------------------------------------------
+Ran 18 tests in 0.005s
+
+OK
+STATUS epoch=0 valid=0 sleep=0 pref_known=0 pref=0 time_source=none blocked=pref-unknown host_pref_eligible=1
+STATUS epoch=0 valid=0 sleep=0 pref_known=0 pref=0 time_source=none blocked=pref-unknown host_pref_eligible=1
+STATUS epoch=0 valid=0 sleep=0 pref_known=0 pref=0 time_source=none blocked=pref-unknown host_pref_eligible=1
+STATUS epoch=0 valid=0 sleep=0 pref_known=0 pref=0 time_source=none blocked=pref-unknown host_pref_eligible=1
+PASS battery quality, calibration, charge, USB, coarse proxy, rate/wrap, RTC opt-in/corruption/fingerprint and cache freshness
+PASS runtime: no hardware read before opt-in, raw rate guard, RTC cadence and disabled fallback
+PASS runtime: no hardware read before opt-in, raw rate guard, RTC cadence and disabled fallback
+Wi-Fi bounded credential parser PASS
+Wi-Fi runtime mock: physical window, RAM storage order, live link/IP, timeout, stop & ambiguous failure, no credential output PASS
+pairing: 6 groups PASS (disabled default, explicit confirmation, trusted single peer, expiry & downgrade, revoke/retry, solicitation)
+ANCS privacy: 5 groups PASS, including all 24 in-flight byte splits
+transport: 4 groups PASS (consent/bond/security, subscription order & fragmented allowlist, fail-closed/disconnect/stale callbacks, host-lost memory cleanup)
+PASS private-frame erase: visible/in-flight only, one latch, ordinary status unchanged, ACK and passkey

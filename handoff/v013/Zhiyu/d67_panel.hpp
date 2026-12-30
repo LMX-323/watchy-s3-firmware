@@ -56,12 +56,26 @@ inline uint32_t d67Crc32(const uint8_t *frame, bool wire=false) {
   }
   return ~crc;
 }
+// Page identity is descriptive, not a render revision. Pagination, selection and
+// changing app data leave the identity unchanged. Legacy callers retain the
+// conservative watchface guardrails by default.
+enum class D67ViewScope : uint8_t { Legacy, Home, App, Pattern };
+struct D67View {
+  D67ViewScope scope;
+  uint8_t page, subpage;
+  bool known() const { return scope != D67ViewScope::Legacy; }
+  bool same(const D67View &other) const {
+    return scope==other.scope && page==other.page && subpage==other.subpage;
+  }
+};
+
 struct D67Trace {
   bool gray=false;
   uint32_t wire24Crc=0, wire26Crc=0;
   bool partial=false, oldKnown=false, acknowledged=false, retainedRam=false;
   uint8_t waveform=0;
-  uint8_t partialSinceFull=0;
+  uint32_t partialSinceFull=0;
+  D67View view{D67ViewScope::Legacy,0,0};
   const char *reason="none";
   D67Window window{0,0,0,0,false};
   D67Window dirty{0,0,0,0,false};
@@ -120,36 +134,45 @@ template<class IO, bool CanGray = true> class BasicD67Panel {
   }
   // Optional edge mask = high XOR low ink bit. Snapshot both planes before
   // returning, as the caller may reuse the render buffers during BUSY.
-  bool request(const uint8_t *pixels, bool forceFull = false, const uint8_t *edges = nullptr) {
+  bool request(const uint8_t *pixels, bool forceFull = false, const uint8_t *edges = nullptr,
+               D67View view = {D67ViewScope::Legacy,0,0}) {
     if (!initialized_ || busy() || fault() || !pixels) return false;
     if (edges && (!CanGray || allowPartial_)) return false;
     const bool gray = edges != nullptr;
     const bool transition = baseline_ && gray != displayedGray_;
+    // Never assume a new page occupies the same optical baseline, even if its
+    // pixels happen to be identical. Only completed ACK updates identity.
+    const bool pageTransition = baseline_ && (view.known() || displayedView_.known())
+        && !view.same(displayedView_);
+    const bool sameApp = baseline_ && view.scope==D67ViewScope::App
+        && view.same(displayedView_);
     D67Window changed = baseline_ && !transition ? d67DirtyWindow(displayed_, pixels) : d67FullWindow();
     if (CanGray && gray) {
       for (size_t i=0; i<D67FrameBytes; ++i) pendingLow_[i]=pixels[i]^edges[i];
       if (baseline_ && !transition && memcmp(displayedLow_,pendingLow_,D67FrameBytes))
         changed=d67FullWindow();
     }
-    if (baseline_ && !changed.valid && !(forceFull || forceFullNext_)) {
+    if (baseline_ && !changed.valid && !(forceFull || forceFullNext_ || pageTransition)) {
       ++unchangedCount_;
       return true;
     }
     const uint32_t now = io_.now();
     const char *reason = gray ? "gray-full" : transition ? "leave-gray"
-      : !baseline_ ? "no-baseline" : forceFull || forceFullNext_ ? "forced"
+      : !baseline_ ? "no-baseline" : pageTransition ? "page-transition"
+      : forceFull || forceFullNext_ ? "forced"
       : !allowPartial_ ? "disabled" : !ramSynced_ ? "ram-unknown"
+      : sameApp ? "same-page"
       : sinceFull_ >= MaxPartials ? "count-limit"
       : elapsed(now,lastFull_) >= MaxPartialAgeMs ? "age-limit"
       : changed.bytes()>MaxDirtyBytes ? "area-limit" : "dirty";
-    partial_ = !gray && !transition && allowPartial_ && baseline_ && ramSynced_ && changed.valid && !forceFull
-      && !forceFullNext_ && sinceFull_ < MaxPartials
-      && elapsed(now, lastFull_) < MaxPartialAgeMs && changed.bytes() <= MaxDirtyBytes;
+    partial_ = !gray && !transition && !pageTransition && allowPartial_ && baseline_ && ramSynced_ && changed.valid && !forceFull
+      && !forceFullNext_ && (sameApp || (sinceFull_ < MaxPartials
+      && elapsed(now, lastFull_) < MaxPartialAgeMs && changed.bytes() <= MaxDirtyBytes));
     experiment_ = allowPartial_;
     window_ = partial_ ? changed : d67FullWindow();
     trace_=D67Trace{};
     trace_.partial=partial_; trace_.reason=reason; trace_.window=window_; trace_.dirty=changed;
-    trace_.gray=gray;
+    trace_.gray=gray; trace_.view=view;
     trace_.waveform=uint8_t(gray?0xc7:partial_?0xfc:0xf7);
     trace_.oldKnown=baseline_; trace_.retainedRam=ramSynced_;
     trace_.newCrc=d67Crc32(pixels); trace_.newWireCrc=d67Crc32(pixels,true);
@@ -364,6 +387,7 @@ template<class IO, bool CanGray = true> class BasicD67Panel {
   bool allowPartial_ = false, partial_ = false, forceFullNext_ = false, writing_ = false;
   bool experiment_=false, ramSynced_=false;
   bool displayedGray_=false;
+  D67View displayedView_{D67ViewScope::Legacy,0,0};
   uint8_t pendingLow_[CanGray ? D67FrameBytes : 1]{};
   uint8_t displayedLow_[CanGray ? D67FrameBytes : 1]{};
   uint8_t displayed_[D67FrameBytes]{};
@@ -389,12 +413,12 @@ template<class IO, bool CanGray = true> class BasicD67Panel {
   }
   void finishFrame(uint32_t now) {
     memcpy(displayed_,pending_,D67FrameBytes);
-    displayedGray_=trace_.gray;
+    displayedGray_=trace_.gray; displayedView_=trace_.view;
     if (CanGray && displayedGray_) memcpy(displayedLow_,pendingLow_,D67FrameBytes);
     baseline_=true;
     if(partial_) {++partialCount_; ++sinceFull_;}
     else {++fullCount_; sinceFull_=0; lastFull_=now;}
-    trace_.partialSinceFull=uint8_t(sinceFull_);
+    trace_.partialSinceFull=sinceFull_;
     trace_.acknowledged=true;
     ramSynced_=experiment_ && !hibernateIssued_;
     phase_=Phase::Idle;

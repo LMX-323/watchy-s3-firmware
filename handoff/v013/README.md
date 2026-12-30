@@ -6,7 +6,7 @@
  
 - 时间：通过 CRC 校验 RTC_NOINIT 和 SDK 实际连续时钟，在软件/看门狗复位及有效深睡唤醒时恢复；全失电不能凭空授时。USB 主机工具仅在时间失效且操作者明确指定可信 PC 时钟时自动校时。
 - 休眠：把用户明确偏好与实际生效门槛分开，保留暖复位及深睡偏好，USB、故障、时间无效等条件仍阻止深睡。冷启动未知偏好默认不休眠，可由用户明确允许主机恢复。
-- D67：默认全刷；实验性 C1 双 RAM 同步/限定局刷窗口/定期全刷。C2 强制关闭，深睡唤醒必全刷。提供 PATTERN 和逐帧 trace，玻璃残影必须人工观察。
+- D67：默认全刷；实验性 C1 双 RAM 同步；应用同一页面与设置同一子页使用局刷，切换页面时完整刷新一次；表盘及测试图保留原窗口、计数与时间门槛。C2 强制关闭，深睡唤醒必全刷。提供 PATTERN 和逐帧 trace，玻璃残影必须人工观察。
 - 设置页增加“电脑连接”，显示 USB、时间来源、深睡偏好和唤醒原因；支持 60s 维护、明确开启/关闭深睡。串口 RESTART 在健康静止帧时才执行软件复位。物理 MENU+BACK 长按退出自动深睡。
  
 ## 重建
@@ -15,16 +15,35 @@
 ```
 python stage_v013.py --base <watchy-firmware> --mite <MiteOS> --gfx <Adafruit-GFX> --work <new-empty-path>
 ```
-脚本输出 TARGET、FLAGS；复用 Arduino CLI 1.3.1 / esp32 3.3.5。FQBN: `esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,FlashMode=dio`，build property `compiler.cpp.extra_flags=<include_flags.txt>` 和 `compiler.c.elf.extra_flags=-Wl,--wrap=nvs_flash_init`。由于编译路径/SDK环境会影响字节，Windows 重新编译不要求与 Linux app hash 相同；必须比较本地待写 app 和烧录回读。只允许 app0 0x10000、cap 0x300000，启动后核实实际 app/flash/PSRAM。保留工厂备份和旧 app-only 方案。
+脚本输出 TARGET、FLAGS；复用 Arduino CLI 1.3.1 / esp32 3.3.5。FQBN: `esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,FlashMode=dio`，build property `compiler.cpp.extra_flags=<include_flags.txt>` 和 `compiler.c.elf.extra_flags=<link_flags.txt>`（无 Wi-Fi 是既有 NVS init wrapper；有 Wi-Fi 时等于必须原样使用的 `wifi_link_flags.txt`，包含全部8个链接保护项）。由于编译路径/SDK环境会影响字节，Windows 重新编译不要求与 Linux app hash 相同；必须比较本地待写 app 和烧录回读。只允许 app0 0x10000、cap 0x300000，启动后核实实际 app/flash/PSRAM。保留工厂备份和旧 app-only 方案。
  
 参见 docs/ACCEPTANCE.md、docs/sleep-v013.md、docs/d67-v013.md、docs/usb-sync.md 和 evidence。云端已编译、主机模拟通过；不是物理验收。
 
 
 ## 可选圆体表盘及显示设置（PR #1 整合）
-默认构建包括原版与圆体表盘，冷启动仍默认原版、灰阶关闭、局刷关闭。通过菜单 → 设置 → 显示，按右上切换原版/圆体，左下切换灰阶，右下切换局刷，左上返回。电脑连接原有功能在设置 → 电脑连接中保留。
+默认构建包括原版与圆体表盘，冷启动仍默认原版、灰阶关闭、局刷关闭。通过菜单 → 设置，以右上/右下移动反白选中行、左下选择、左上返回。显示子页可分别切换表盘、灰阶、局刷；电脑连接原有功能保留在同一列表交互中。详见 [设置列表操作](docs/settings-list.md)。
 - 圆体表盘可仅以黑白显示，其时间/日期/符号为 PR #1 的字体覆盖，其他原有界面不变。
-- 灰阶与局刷均为未通过真机验收的实验选项；原版时灰阶暂停，灰阶有效时局刷暂停；恢复黑白后可按原 C1 流程选择局刷。禁止 C2 跨深睡局刷及四灰阶局刷，任何模式转换强制全刷。
+- 灰阶与局刷均为未通过真机验收的实验选项；原版时灰阶暂停，灰阶有效时局刷暂停；恢复黑白后可按原 C1 流程选择局刷。禁止 C2 跨深睡局刷及四灰阶局刷，任何模式转换强制全刷。详见 [按页面刷新策略](docs/refresh-policy.md)。
 - 显示偏好在有校验的 RTC 保留区保存，可跨深睡及支持的暖复位；完全掉电或不安全复位恢复默认。不写工厂 NVS，不修改分区。
 - USB 命令 FACE STOCK / FACE D / GRAY ON / GRAY OFF / GRAY TEST / PARTIAL ON / PARTIAL OFF 保留测试入口，GRAY TEST 退出后不改变用户选择。原有 STATUS、校时及深睡控制仍有效。
 - 旧版对照构建可选 `--face stock`；旧 PR #1 独立实验构建可选 `--face d`（默认灰阶，非日常推荐）。详见 [D版历史实验记录](docs/face-d.md)。
 - 主机测试 `bash tests/test_face_d.sh <base> <integrated-stage>`；原版相同像素回归 `bash tests/test_stock_default.sh <base> <stock-stage> <integrated-stage>`。编译及真机验收说明以当前证据为准，旧证据不可当作本次真机结果。
+
+
+## 真机候选：可选 Wi-Fi 与 BLE（未验收）
+默认集成构建不包含真实无线模块，电池模块未校准且后台关闭，不读取 GPIO。需要真实无线时显式开启编译选项，运行时仍冷启动关闭；无线互斥、保持原深睡门槛。电池详见 [安全诊断与校准](docs/battery-diagnostic.md)，BLE [配对流程](docs/ble-runtime.md)，Wi-Fi [本地 USB 凭据输入及守卫](docs/wifi-runtime.md)。不得将凭据交给聊天、GitHub、日志或命令参数。电池假测参数仅用于主机/编译覆盖，禁止作为真实设备参数。
+
+以下是组合候选 Linux/Bash 示例（Windows 同样使用生成的两份 flags，不手工省略链接项；工作目录须短 ASCII 路径且不存在）：
+
+```bash
+python stage_v013.py --base "$BASE" --mite "$MITE" --gfx "$GFX" --work "$WORK" --ble-runtime --wifi-runtime
+arduino-cli compile --fqbn 'esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,FlashMode=dio' \
+  --build-property "compiler.cpp.extra_flags=$(cat "$WORK/include_flags.txt")" \
+  --build-property "compiler.c.elf.extra_flags=$(cat "$WORK/wifi_link_flags.txt")" "$WORK/Zhiyu"
+```
+
+如编译不含 Wi-Fi，用生成的 `link_flags.txt` 即可。Wi-Fi 版 `link_flags.txt` 与 `wifi_link_flags.txt` 逐字相同；后者是强制完整保护标志，缺项必须失败。设置 overlay 在 BLE → Wi-Fi 后，刷新策略 overlay 最后执行；原先的 v0.11 112-file canonical manifest 在 overlay 前验证，原始 ZIP、旧交接分支保持不变。
+
+本候选需由本地 Codex 完成验收后再决定是否合入 main：遵守 [app-only 验收](docs/ACCEPTANCE.md)，禁止写入整片合并镜像、NVS、分区；刷入前后核对实际 app 和 NVS 哈希；遇到驱动状态不明、屏幕异常或连接失败，不降低安全门槛。无真实权限、连接、功耗、校准或残影的物理验证，不应当作正式通过。
+
+BLE 隐私默认只读取应用标识符，不请求标题或正文。可信连接中明确开启预览才允许三种应用正文；关闭、断连或清除配对会立即清除缓存并拒收旧请求的响应。仅当已提交/显示的私密正文或配对码需要消除时额外触发一次安全全刷；常规同页更新仍保持局刷。完整云端验证见 [最终候选证据](evidence/integrated-candidate.txt)，真机仍需验收。

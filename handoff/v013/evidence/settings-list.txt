@@ -1,0 +1,7 @@
+Settings list patch, base 7639e6eab32357914b289d9e3882314f25ee739b.
+Exact pinned Git dependencies: 112-file manifest 2f0cfb91f4a607ce8b14bc5111140759722bd12f4c6d4ac3cff700eca9c6a851.
+GPIO mapping verified in SleepRuntime kPins[]={7,6,0,45}; Menu/Back/Up/Down bit order unchanged.
+Full host test suite PASS: original maintenance 384 and display 16, menu pagination and typography regression, settings list 1034 rendered frames and action isolation, focus ACK gate and reverse framebuffer region, 1440 times/366 dates, full D67 6/6, four-grayscale reference image SHA match.
+ESP32 target Arduino CLI 1.3.1 / core 3.3.5 integrated default build passed.
+Sketch program bytes 793451 (25%); static RAM 52584 (16%). SHA256 286e35739f79e3f7c357327f40f5bec1e6eb863e05f4993fddfbfc2556f6db36.
+BLE/WiFi optional routes are staged separately, not enabled in stable build. Battery is a model-only future route, no live capability advertised. No external hardware, flash or physical acceptance tests.
