@@ -24,13 +24,13 @@ with tempfile.TemporaryDirectory() as tmp:
  p=Path(tmp);(p/'runner.c').write_text(RUN);exe=p/'run'
  subprocess.run(['cc','-std=c99','-O2','-Wall','-Wextra','-Werror','-I'+str(ROOT/'steps'),str(p/'runner.c'),str(ROOT/'steps/aos_step_detect.c'),'-lm','-o',str(exe)],check=True)
  def run(data):return int(subprocess.check_output([str(exe)],input=''.join(f'{t} {v:.6f}\n' for t,v in data).encode()))
- expected={'walk30':30,'irreg30':28,'weak30':15,'slow30':22,'fast30':29,'short4':0,'short6':0,'short8':8,'short12':12}
+ expected={'walk30':31,'irreg30':30,'weak30':26,'slow30':23,'fast30':31,'short4':0,'short6':0,'short8':9,'short12':13}
  for name,*params in CASES:
-  value=run(gait(*params));print(name,value);assert abs(value-expected[name])<=1,(name,value)
+  value=run(gait(*params));print(name,value);assert value==expected[name],(name,value)
  assert run(office())==0;assert run([(j*40,1.0) for j in range(1500)])==0
  # Dropping every fifth reading tests routine 80ms gaps. Larger interruption
  # breaks history and cannot create credits by interpolation across the gap.
  data=gait(30,.55,.75,.08);one=run([r for i,r in enumerate(data) if i%5!=4]);long=run([r for r in data if not 7000<=r[0]<7320]);print('DROP every5th',one,'GAP 320ms',long)
- assert 0<one<=32 and 0<long<=32
+ assert one==31 and long==30
  assert run([r for i,r in enumerate(office()) if i%5!=4])==0
- print('PASS deterministic synthetic gait/short-walk/office/static/dropped-frame checks; weak/short limitations remain')
+ print('PASS deterministic synthetic gait/short-walk/office/static/dropped-frame checks; weak/short and one-step overcount limitations remain')

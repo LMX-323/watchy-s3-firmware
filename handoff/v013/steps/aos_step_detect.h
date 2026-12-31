@@ -11,7 +11,8 @@
  *   gravity  = slow low-pass of the magnitude (2 s)
  *   dynamic  = magnitude - gravity, smoothed (0.16 s) so one stride is one
  *              hump and the impact and the toe-off of a pocket signal do
- *              not count twice
+ *              not count twice; after gait qualification use 80ms
+ *              smoothing and local peak prominence
  *   a step   = a hump above max(THR_MIN, THR_FRAC * recent hump height),
  *              at least MIN_MS after the previous one
  *   a run    = candidate peaks plus a periodicity gate on filtered acceleration.
@@ -26,7 +27,7 @@
 
 #define AOS_STEP_TAU_G_MS    2000
 #define AOS_STEP_TAU_LP_MS   160
-#define AOS_STEP_TAU_WALK_MS 140 // only after confirmed recurring gait
+#define AOS_STEP_TAU_WALK_MS 80 // prominence after confirmed recurring gait
 #define AOS_STEP_THR_MIN     0.03f
 #define AOS_STEP_THR_FRAC    0.30f
 #define AOS_STEP_MIN_MS      330
@@ -39,12 +40,11 @@
 #define AOS_STEP_HISTORY     120
 #define AOS_STEP_ENTER_STRONG 0.74f
 #define AOS_STEP_ENTER_LONG   0.42f
-#define AOS_STEP_KEEP         0.25f
+#define AOS_STEP_KEEP         0.48f
 
 typedef struct {uint32_t candidates,amplitudeRejects,cadenceRejects,deferredPeaks,lostRuns,qualifiedRuns,credited;} aos_step_stats_t;
 typedef struct {
     bool     started;
-    bool     adaptive; /* opt-in measured peak prominence after legacy gate */
     float    trough;
     uint32_t prev_t;
     float    g;             /* gravity estimate, g */
@@ -65,7 +65,6 @@ typedef struct {
 } aos_step_detect_t;
 
 void aos_step_detect_init(aos_step_detect_t *d);
-void aos_step_detect_init_profile(aos_step_detect_t *d, bool adaptive);
 
 /* One sample: the poll's time in ms and the acceleration magnitude in g.
  * Returns 0, 1, or the number of buffered candidates upon confirmation. */

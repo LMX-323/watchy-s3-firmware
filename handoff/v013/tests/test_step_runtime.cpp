@@ -86,8 +86,39 @@ int main(){
    mockMs+=230;timing.tick(day,mockMs);q=timing.diagnostics();assert(q.gaps160==1&&q.maxGap>=230);
    assert(timing.stop());auto stopped=timing.diagnostics();assert(stopped.good==q.good&&stopped.gaps160==1&&stopped.sessionCredits==0);
  }
- // Opt-in candidate is manual-only and never authorizes retained background.
- {FakeBus b;BasicStepRuntime<FakeBus> v(b);assert(!v.experimental());assert(v.selectExperimental(true)&&v.experimental()&&!v.manualVerified());assert(!v.start(day,8000,true)&&!b.writes);assert(v.start(day));assert(!v.selectExperimental(false));tick(b,v,100);assert(v.stop()&&!v.manualVerified()&&!v.awakeRequired());assert(v.selectExperimental(false));assert(v.start(day));tick(b,v,100);assert(v.stop()&&v.manualVerified());const auto baseline=v.journal(day);assert(v.selectExperimental(true)&&!v.manualVerified()&&!v.known()&&v.count()==0);assert(v.start(day));tick(b,v,500,true);assert(v.count()>0&&v.known());assert(v.stop()&&v.journal(day).count==baseline.count&&v.journal(day).stamp==baseline.stamp);assert(v.start(day)&&v.count()==0&&!v.known());tick(b,v,100);assert(v.stop()&&v.count()==0&&v.known());BasicStepRuntime<FakeBus> cold(b);cold.restore(v.journal(day),true,day);assert(!cold.experimental()&&cold.count()==baseline.count);assert(v.selectExperimental(false)&&v.count()==baseline.count&&v.known());}
+ // Upgrade invalidates old RTC count/schedule; no manual proof migrates.
+ {FakeBus b;BasicStepRuntime<FakeBus> v(b);lab::StepSchedule policy;
+  // Literal v1 checksum and valid timestamp: old estimator's record is rejected.
+  lab::StepJournal old{0x53544550u,lab::stepDay(day),1234,uint32_t(day),0};
+  uint32_t h=2166136261u;for(uint32_t x:{old.day,old.count,old.stamp})for(unsigned i=0;i<4;++i){h^=uint8_t(x>>(8*i));h*=16777619u;}old.checksum=h;
+  v.restore(old,true,day);assert(!v.known()&&v.count()==0&&!v.manualVerified()&&!b.writes);
+  const uint32_t mode=uint8_t(lab::StepMode::Continuous),minute=uint32_t(day/60);
+  const lab::StepScheduleJournal oldSchedule{0x53534231u,mode,minute,((0x524713b1u^mode)*16777619u^minute)*16777619u};
+  policy.restore(oldSchedule,true,day);assert(!policy.enabled()&&!policy.due(day));
+  // Even a retagged v1 body cannot be accepted by v2's checksum.
+  old.magic=lab::StepJournalMagic;v.restore(old,true,day);assert(!v.known()&&!v.count());
+  auto retagged=oldSchedule;retagged.magic=lab::StepScheduleMagic;policy.restore(retagged,true,day);assert(!policy.enabled());
+  assert(!policy.choose(lab::StepMode::Every5,v.manualVerified(),day));
+  assert(v.start(day));tick(b,v,50);assert(v.stop()&&!v.manualVerified());
+  assert(!policy.choose(lab::StepMode::Every5,v.manualVerified(),day));
+  assert(v.start(day));tick(b,v,100);assert(v.stop()&&v.manualVerified()&&!v.awakeRequired()&&v.known()&&!v.count());
+  assert(policy.choose(lab::StepMode::Every5,v.manualVerified(),day));
+  assert(v.start(day));tick(b,v,500,true);assert(v.stop()&&v.known()&&v.count()>0);
+  const auto manual=v.count();const auto baseline=v.journal(day);
+  assert(baseline.magic==lab::StepJournalMagic&&baseline.count==manual);
+  // Retain the same algorithm's observed count, never infer unobserved steps.
+  assert(v.start(day,8000,true));tick(b,v,199,true);tick(b,v,2,true);
+  assert(!v.running()&&!v.awakeRequired()&&v.count()>manual);
+  const auto combined=v.journal(day);assert(combined.count==manual+v.diagnostics().sessionCredits);
+  BasicStepRuntime<FakeBus> resumed(b);resumed.restore(combined,true,day);assert(resumed.known()&&resumed.count()==combined.count&&!resumed.manualVerified());
+  lab::StepSchedule saved;saved.restore(policy.journal(),true,day);assert(saved.enabled()&&saved.mode()==lab::StepMode::Every5);
+  assert(resumed.start(day));tick(b,resumed,100);assert(resumed.stop()&&resumed.count()==combined.count);
+  resumed.tick(day+86400,mockMs);assert(!resumed.known()&&!resumed.count());
+ }
+ // A failed physical restoration or another owner cannot grant proof.
+ {FakeBus f;BasicStepRuntime<FakeBus> v(f);assert(v.start(day));tick(f,v,100);f.failWrite=true;
+  assert(!v.stop()&&!v.manualVerified()&&v.unsafe());f.failWrite=false;assert(v.stop()&&!v.manualVerified());}
+ {FakeBus f;BasicStepRuntime<FakeBus> v(f);assert(v.start(day));tick(f,v,100);assert(v.motionStart());assert(v.stop()&&!v.manualVerified());assert(v.motionStop()&&!v.awakeRequired());}
  puts("PASS clocked 25Hz DRDY all 8 phases: 148-151/150 observations in six seconds; long-gap counted, no duplicate or phantom step");
  puts("PASS explicit RTC background modes, interval/continuous, bounded burst, untrusted reset, no background self-authorization");
  printf("PASS BMA422 ID-only gate, data ready, zero/unknown, cadence, shared motion, journal, cross-day, bounded stop, warm recovery and fault latch\n");

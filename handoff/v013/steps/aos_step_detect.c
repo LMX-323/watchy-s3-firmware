@@ -7,13 +7,10 @@
 #include <math.h>
 #include <string.h>
 
-void aos_step_detect_init(aos_step_detect_t *d) { aos_step_detect_init_profile(d,false); }
-
-void aos_step_detect_init_profile(aos_step_detect_t *d, bool adaptive)
+void aos_step_detect_init(aos_step_detect_t *d)
 {
     memset(d, 0, sizeof *d);
     d->last_peak = (uint32_t)-1000000;
-    d->adaptive=adaptive;
 }
 
 static float lerp_step(float dt_ms, float tau_ms)
@@ -99,7 +96,7 @@ static int qualify_peak(aos_step_detect_t *d)
     uint8_t lag;
     float score = periodicity(d, &lag);
     if (d->walking) {
-        if (score >= (d->adaptive?0.48f:AOS_STEP_KEEP)) d->misses = 0;
+        if (score >= AOS_STEP_KEEP) d->misses = 0;
         else if (++d->misses > 1) {
             ++d->stats.lostRuns;reset_run(d);
             return 0;
@@ -139,7 +136,7 @@ static int qualify_peak(aos_step_detect_t *d)
 
 int aos_step_detect_feed(aos_step_detect_t *d, uint32_t t_ms, float mag_g)
 {
-    if (d->started && t_ms - d->prev_t > 160) { const aos_step_stats_t stats=d->stats; aos_step_detect_init_profile(d,d->adaptive);d->stats=stats; }
+    if (d->started && t_ms - d->prev_t > 160) { const aos_step_stats_t stats=d->stats; aos_step_detect_init(d);d->stats=stats; }
     if (!d->started) {
         d->started = true;
         d->prev_t  = t_ms;
@@ -154,16 +151,13 @@ int aos_step_detect_feed(aos_step_detect_t *d, uint32_t t_ms, float mag_g)
 
     d->g  += (mag_g - d->g) * lerp_step((float)dt, AOS_STEP_TAU_G_MS);
     float dyn = mag_g - d->g;
-    // Do not relax the initial office rejection or peak threshold. Once
-    // recurring gait is established, preserve slightly faster genuine wrist
-    // dynamics with 140ms smoothing instead of 160ms. No synthetic peaks,
+    // Preserve the previously validated strict initial peak/periodicity gate.
+    // Once gait qualifies, measure actual local peak prominence with shorter
+    // smoothing and stronger continuing periodicity. No synthetic peaks,
     // stride-to-step multiplier, or guesses across data gaps.
-    // Experimental profile retains the strict legacy entry gate. Once gait
-    // qualifies, measure real local peak prominence (rather than magnitude
-    // alone), with shorter smoothing and stronger continuing periodicity.
-    if(d->adaptive&&d->walking&&t_ms-d->last_peak>AOS_STEP_MAX_MS){++d->stats.lostRuns;reset_run(d);}
-    const bool prominence=d->adaptive&&d->walking;
-    d->lp += (dyn - d->lp) * lerp_step((float)dt, prominence?80:(d->walking?AOS_STEP_TAU_WALK_MS:AOS_STEP_TAU_LP_MS));
+    if(d->walking&&t_ms-d->last_peak>AOS_STEP_MAX_MS){++d->stats.lostRuns;reset_run(d);}
+    const bool prominence=d->walking;
+    d->lp += (dyn - d->lp) * lerp_step((float)dt, prominence?AOS_STEP_TAU_WALK_MS:AOS_STEP_TAU_LP_MS);
     history_feed(d, t_ms, dt);
 
     int added = 0;
@@ -172,7 +166,7 @@ int aos_step_detect_feed(aos_step_detect_t *d, uint32_t t_ms, float mag_g)
     } else if (d->rising && d->lp < d->prev_lp) {
         d->rising = false;
         float h = prominence?d->prev_lp-d->trough:d->prev_lp;
-        if(d->adaptive)d->trough=d->lp;
+        d->trough=d->lp;
         float thr = (prominence?0.12f:AOS_STEP_THR_FRAC) * d->peak_avg;
         const float floor=prominence?0.045f:AOS_STEP_THR_MIN;
         if(thr<floor)thr=floor;
@@ -191,7 +185,7 @@ int aos_step_detect_feed(aos_step_detect_t *d, uint32_t t_ms, float mag_g)
             } else ++d->stats.cadenceRejects;
         } else ++d->stats.amplitudeRejects;
     }
-    if(d->adaptive&&!d->rising&&d->lp<d->trough)d->trough=d->lp;
+    if(!d->rising&&d->lp<d->trough)d->trough=d->lp;
     d->prev_lp = d->lp;d->stats.credited+=(uint32_t)added;
     return added;
 }
