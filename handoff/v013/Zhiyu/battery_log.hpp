@@ -6,7 +6,8 @@ namespace lab { namespace batlog {
 // wake timers or power rails; RTC loss on actual power-off is expected.
 constexpr uint32_t Magic=0x424c4731u,MaxAge=7200,AwakeAge=900,ArmWait=900;
 constexpr unsigned Capacity=48;
-enum class Profile:uint8_t {Natural,Awake};
+enum class Profile:uint8_t {Natural,Awake,Cpu};
+inline const char* profileName(Profile p){return p==Profile::Cpu?"cpu-test":p==Profile::Awake?"idle-awake":"ordinary-sleep";}
 enum class State:uint8_t {Empty,Armed,Running,Stopped};
 enum class End:uint8_t {None,User,Usb,Load,Time,Full,Limit,ReadAbort,Charge,CalibratedLow,Reset};
 enum Flag:uint8_t {MvValid=1,RawValid=2,RailSuspect=4,ChargeKnown=8,Charging=16,UsbBlocked=32,Calibrated=64};
@@ -19,7 +20,7 @@ inline uint32_t hash(const Journal& j){using battery::mix;uint32_t h=mix(2166136
  for(unsigned i=0;i<j.count&&i<Capacity;i++){const auto&r=j.rows[i];const auto&s=r.sample;for(uint32_t v:{r.epoch,r.awakeSec,r.deepSec,uint32_t(s.mvMin),uint32_t(s.mvMedian),uint32_t(s.mvMax),uint32_t(s.rawMin),uint32_t(s.rawMedian),uint32_t(s.rawMax),uint32_t(uint8_t(s.charge)),uint32_t(s.flags),uint32_t(s.cellMv),uint32_t(r.ownerMask),uint32_t(r.reserved)})h=mix(h,v);}return h;}
 inline bool interval(uint8_t m){return m==1||m==5||m==15;}
 inline bool coherent(const Journal& j,uint64_t epoch){
- if(!battery::validEpoch(epoch)||j.magic!=Magic||j.count>Capacity||j.profile>Profile::Awake||j.reserved||!interval(j.minutes)||j.state<State::Armed||j.state>State::Stopped||j.why>End::Reset||j.checksum!=hash(j)||j.complement!=~j.checksum||!battery::validEpoch(j.armedEpoch)||j.armedEpoch>epoch)return false;
+ if(!battery::validEpoch(epoch)||j.magic!=Magic||j.count>Capacity||j.profile>Profile::Cpu||j.reserved||!interval(j.minutes)||j.state<State::Armed||j.state>State::Stopped||j.why>End::Reset||j.checksum!=hash(j)||j.complement!=~j.checksum||!battery::validEpoch(j.armedEpoch)||j.armedEpoch>epoch)return false;
  if((j.state==State::Stopped)!=(j.why!=End::None)||(j.state==State::Armed&&(j.count||j.startEpoch))||(j.state==State::Running&&(!j.count||!j.startEpoch))||(j.state==State::Stopped?!j.endEpoch:j.endEpoch!=0))return false;
  if(j.startEpoch&&(!battery::validEpoch(j.startEpoch)||j.startEpoch<j.armedEpoch||j.startEpoch>epoch))return false;
  if(j.endEpoch&&(j.endEpoch<j.armedEpoch||j.endEpoch>epoch))return false;
@@ -31,12 +32,12 @@ class Recorder {
  public:
  explicit Recorder(Journal& j):j_(j){}
  void clear(){j_.magic=0;j_=Journal{};}
- bool restore(bool deep,bool warm,uint32_t seq,uint64_t epoch){if(!coherent(j_,epoch)||(!deep&&!warm)||(deep&&(!seq||seq!=j_.sequence))){clear();return false;}if((warm||(j_.profile==Profile::Awake&&j_.state==State::Running))&&active())stop(End::Reset,epoch);return true;}
+ bool restore(bool deep,bool warm,uint32_t seq,uint64_t epoch){if(!coherent(j_,epoch)||(!deep&&!warm)||(deep&&(!seq||seq!=j_.sequence))){clear();return false;}if((warm||j_.profile==Profile::Cpu||(j_.profile==Profile::Awake&&j_.state==State::Running))&&active())stop(End::Reset,epoch);return true;}
  const Journal& journal()const{return j_;}
  bool active()const{return j_.magic==Magic&&(j_.state==State::Armed||j_.state==State::Running);}
- bool preventSleep()const{return active()&&j_.profile==Profile::Awake&&j_.state==State::Running;}
- unsigned limitMinutes()const{return (j_.profile==Profile::Awake?AwakeAge:MaxAge)/60;}
- bool arm(uint8_t m,uint64_t epoch,Profile profile=Profile::Natural){if(j_.magic==Magic||!interval(m)||profile>Profile::Awake||!battery::validEpoch(epoch))return false;clear();j_.armedEpoch=uint32_t(epoch);j_.state=State::Armed;j_.minutes=m;j_.profile=profile;seal();return true;}
+ bool preventSleep()const{return active()&&j_.profile!=Profile::Natural&&j_.state==State::Running;}
+ unsigned limitMinutes()const{return (j_.profile!=Profile::Natural?AwakeAge:MaxAge)/60;}
+ bool arm(uint8_t m,uint64_t epoch,Profile profile=Profile::Natural){if(j_.magic==Magic||!interval(m)||profile>Profile::Cpu||!battery::validEpoch(epoch))return false;clear();j_.armedEpoch=uint32_t(epoch);j_.state=State::Armed;j_.minutes=m;j_.profile=profile;seal();return true;}
  void stop(End why,uint64_t epoch){if(!active())return;j_.magic=0;j_.state=State::Stopped;j_.why=why;const uint32_t minEnd=j_.count?j_.rows[j_.count-1].epoch:j_.armedEpoch;j_.endEpoch=battery::validEpoch(epoch)&&epoch>=minEnd?uint32_t(epoch):minEnd;seal();}
  void checkpoint(uint32_t seq){if(j_.magic==Magic){j_.magic=0;j_.sequence=seq;seal();}}
  // usbClear is host/RX guard, NOT a physical cable/charging sensor. The

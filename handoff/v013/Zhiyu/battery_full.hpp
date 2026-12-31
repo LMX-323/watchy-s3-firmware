@@ -13,7 +13,20 @@ namespace lab { namespace batfull {
 #ifndef WATCHY_BAT_FULL_CUTOFF_PRESET_3200
 #define WATCHY_BAT_FULL_CUTOFF_PRESET_3200 0
 #endif
-#if WATCHY_BAT_FULL_CUTOFF_PRESET_3200 == 1
+#ifndef WATCHY_BAT_FULL_CUTOFF_PRESET_3400
+#define WATCHY_BAT_FULL_CUTOFF_PRESET_3400 0
+#endif
+#if WATCHY_BAT_FULL_CUTOFF_PRESET_3200 && WATCHY_BAT_FULL_CUTOFF_PRESET_3400
+#error conflicting battery cutoff presets
+#endif
+#if WATCHY_BAT_FULL_CUTOFF_PRESET_3400 == 1
+#if defined(WATCHY_BAT_FULL_STOP_MV) && WATCHY_BAT_FULL_STOP_MV != 3400
+#error 3400 mV preset conflicts with an explicitly different stop value
+#endif
+#ifndef WATCHY_BAT_FULL_STOP_MV
+#define WATCHY_BAT_FULL_STOP_MV 3400
+#endif
+#elif WATCHY_BAT_FULL_CUTOFF_PRESET_3200 == 1
 #if defined(WATCHY_BAT_FULL_STOP_MV) && WATCHY_BAT_FULL_STOP_MV != 3200
 #error 3200 mV preset conflicts with an explicitly different stop value
 #endif

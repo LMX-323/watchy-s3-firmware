@@ -14,4 +14,11 @@ with tempfile.TemporaryDirectory() as d:
  current=pathlib.Path(d)/'current.csv';current.write_text('epoch,battery_ma\n'+''.join(f'{t+i*60},20\n' for i in range(6)));q=run('--current-csv',str(current));assert abs(q['externally_measured_charge_passed_mah']-2/3)<1e-6 and not q['capacity_known']
  p.write_text('prefix\nBATLOG_CSV_BEGIN\n'+p.read_text()+'BATLOG_CSV_END\nsuffix\n');assert run()['rows']==6
  p.write_text(p.read_text()+p.read_text());result=subprocess.run([sys.executable,str(CLI),str(p)],capture_output=True);assert result.returncode==2
+ # CPU profile reuses the same raw CSV with a distinct one-minute profile.
+ for row in rows:row[-2]='cpu-test'
+ with p.open('w',newline='') as g:w=csv.writer(g);w.writerow(HEADER);w.writerows(rows)
+ assert run()['profile']=='cpu-test' and not run()['soc_known']
+ rows[0][-1]=5
+ with p.open('w',newline='') as g:w=csv.writer(g);w.writerow(HEADER);w.writerows(rows)
+ assert subprocess.run([sys.executable,str(CLI),str(p)],capture_output=True).returncode==2
  print('PASS offline mixed valid/rail plateau, third-point fit rejection, measured current partial integration, serial extraction and concatenation rejection')

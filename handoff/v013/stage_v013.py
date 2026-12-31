@@ -19,9 +19,13 @@ a.add_argument('--battery-log',action='store_true',help='dedicated bounded RTC b
 a.add_argument('--battery-persist',action='store_true',help='opt-in non-formatting file backend; locked unless verified geometry flags supplied')
 a.add_argument('--battery-full',action='store_true',help='guarded natural full-test mode; requires explicit physical evidence before enabling runtime gates')
 a.add_argument("--battery-trend",action="store_true",help="TF raw probe, separate storage verification, supervised bounded ADC trend")
+a.add_argument("--battery-cpu-test",action="store_true",help="independent supervised CPU-only RTC battery profile; 3400 mV candidate and verification gates")
+a.add_argument("--battery-cutoff-3400",action="store_true",help="candidate 3400 mV battery-side software stop; full gates remain locked")
 a.add_argument("--battery-cutoff-3200",action="store_true",help="candidate 3200 mV battery-side software stop; full gates remain locked")
 a.add_argument("--battery-sd-enable40-low",action="store_true",help="explicit raw-probe-only GPIO40 low enable; default untouched")
 args=a.parse_args()
+if args.battery_cpu_test and (not args.battery_log or args.battery_persist or args.battery_full or args.battery_trend or args.ble_runtime or args.wifi_runtime or args.steps_runtime or args.health_runtime or args.weather_runtime or args.face!="integrated"): raise SystemExit("--battery-cpu-test requires independent --battery-log integrated no radio/sensor/TF runtime")
+if args.battery_cutoff_3400 and (not args.battery_full or args.battery_cutoff_3200): raise SystemExit("--battery-cutoff-3400 requires --battery-full and excludes old preset")
 if args.battery_sd_enable40_low and not args.battery_trend: raise SystemExit("--battery-sd-enable40-low requires --battery-trend probe profile")
 if args.battery_cutoff_3200 and not args.battery_full: raise SystemExit("--battery-cutoff-3200 requires --battery-full and its original gates")
 if args.battery_trend and (not args.battery_persist or args.battery_full): raise SystemExit("--battery-trend requires --battery-log --battery-persist and excludes --battery-full")
@@ -80,6 +84,7 @@ include_paths=[str(args.work/"dep_src"/p) for p in paths]
 if any(any(c.isspace() for c in p) for p in include_paths): raise SystemExit("Use a short ASCII working path without spaces (on Windows, a temporary subst drive is supported by the existing local build)")
 flags=" ".join("-I"+p for p in include_paths)
 if args.battery_sd_enable40_low: flags+=" -DWATCHY_BAT_SD_ENABLE40_LOW=1"
+if args.battery_cutoff_3400: flags+=" -DWATCHY_BAT_FULL_CUTOFF_PRESET_3400=1"
 if args.battery_cutoff_3200: flags+=" -DWATCHY_BAT_FULL_CUTOFF_PRESET_3200=1"
 if args.face != 'stock':
     from face_d.stage_face import install
@@ -125,6 +130,12 @@ patch_power_entry(target/'Zhiyu.ino')
 if args.battery_log:
     from battery.stage_log import patch_entry as patch_log_entry
     patch_log_entry(target/'Zhiyu.ino')
+if args.battery_cpu_test:
+    from battery.stage_cpu import patch_entry as patch_cpu_entry,patch_runtime as patch_cpu_runtime
+    from battery.stage_full import patch_sleep
+    patch_cpu_entry(target/'Zhiyu.ino')
+    patch_sleep(target/'sleep_runtime.hpp')
+    patch_cpu_runtime(target/'battery_runtime.hpp')
 if args.battery_persist:
     from battery.stage_persist import patch_entry as patch_persist_entry
     patch_persist_entry(target/'Zhiyu.ino')

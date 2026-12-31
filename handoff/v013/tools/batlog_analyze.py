@@ -18,7 +18,7 @@ def parse(path):
  for raw in reader:
   if None in raw or any(v is None for v in raw.values()):raise ValueError('incomplete row')
   r={k:(v if k=='profile' else int(v)) for k,v in raw.items()}
-  if r['profile'] not in ('ordinary-sleep','idle-awake') or r['interval_min'] not in (1,5,15):raise ValueError('profile unknown')
+  if r['profile'] not in ('ordinary-sleep','idle-awake','cpu-test') or r['interval_min'] not in (1,5,15) or (r['profile']=='cpu-test' and r['interval_min']!=1):raise ValueError('profile unknown')
   if not 1735689600<=r['epoch']<4102444800 or (rows and (r['epoch']<=rows[-1]['epoch'] or r['profile']!=rows[-1]['profile'] or r['interval_min']!=rows[-1]['interval_min'])):raise ValueError('nonmonotonic time or mixed profiles')
   if r['charge_level'] not in (-1,0,1) or any(r[k] not in (0,1) for k in ('mv_valid','raw_valid','rail_suspect','charge_known','charging','usb_blocked')):raise ValueError('invalid flags')
   if any(r[k]<0 or r[k]>65535 for k in HEADER[1:7]) or not r['adc_mv_min']<=r['adc_mv_median']<=r['adc_mv_max'] or not r['raw12_min']<=r['raw12_median']<=r['raw12_max']:raise ValueError('invalid ADC ranges')

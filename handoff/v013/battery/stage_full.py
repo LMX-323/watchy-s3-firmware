@@ -92,7 +92,7 @@ def patch_entry(path):
  if(jobState.load()!=JobIdle){if(fullActive()&&!strcmp(b,"BAT FULL STOP"))fullFinish(false,uint32_t(sleep.epoch()),unsigned(batlog::End::User));return;}
  if(!strncmp(b,"BAT FULL",8)){
    if(!sleep.usbConnected()){Serial.println("BAT FULL local USB required");return;}
-   if(!strcmp(b,"BAT FULL STATUS")){Serial.printf("BAT FULL active=%d candidate_preset=%d stop_cell_mv=%d start_cell_mv=%d voltage_gate=%d platform_gate=%d calibration_covers=%d storage_config=%d ready_parameters=%d; physical evidence still required\\n",fullActive(),WATCHY_BAT_FULL_CUTOFF_PRESET_3200,WATCHY_BAT_FULL_STOP_MV,WATCHY_BAT_FULL_START_MV,WATCHY_BAT_FULL_VERIFIED,WATCHY_BAT_FULL_PLATFORM_VERIFIED,batteryRuntime.fullCalibrationValid(WATCHY_BAT_FULL_START_MV,WATCHY_BAT_FULL_STOP_MV),batpersist::FileIO::verified(),batfull::ready());return;}
+   if(!strcmp(b,"BAT FULL STATUS")){Serial.printf("BAT FULL active=%d candidate_preset_3200=%d candidate_preset_3400=%d stop_cell_mv=%d start_cell_mv=%d voltage_gate=%d platform_gate=%d calibration_covers=%d storage_config=%d ready_parameters=%d; physical evidence still required\\n",fullActive(),WATCHY_BAT_FULL_CUTOFF_PRESET_3200,WATCHY_BAT_FULL_CUTOFF_PRESET_3400,WATCHY_BAT_FULL_STOP_MV,WATCHY_BAT_FULL_START_MV,WATCHY_BAT_FULL_VERIFIED,WATCHY_BAT_FULL_PLATFORM_VERIFIED,batteryRuntime.fullCalibrationValid(WATCHY_BAT_FULL_START_MV,WATCHY_BAT_FULL_STOP_MV),batpersist::FileIO::verified(),batfull::ready());return;}
    if(!strcmp(b,"BAT FULL STOP")){fullFinish(false,uint32_t(sleep.epoch()),unsigned(batlog::End::User));return;}
    if(!strcmp(b,"BAT FULL ARM VERIFIED")){
      const uint64_t epoch=sleep.epoch();

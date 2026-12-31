@@ -28,7 +28,7 @@ void restorePower(){''')
 }
 void batLogStatus(){
  const auto& j=batteryLog.journal();
- Serial.printf("BAT LOG state=%u rows=%u cap=%u interval_min=%u profile=%s max_minutes=%u reason=%s rtc_only=1 physical_charge_unknown=%d\\n",unsigned(j.magic==batlog::Magic?j.state:batlog::State::Empty),unsigned(j.count),batlog::Capacity,unsigned(j.minutes),j.profile==batlog::Profile::Awake?"idle-awake":"ordinary-sleep",batteryLog.limitMinutes(),batlog::reason(j.why),WATCHY_BAT_CHARGE_ACTIVE<0);
+ Serial.printf("BAT LOG state=%u rows=%u cap=%u interval_min=%u profile=%s max_minutes=%u reason=%s rtc_only=1 physical_charge_unknown=%d\\n",unsigned(j.magic==batlog::Magic?j.state:batlog::State::Empty),unsigned(j.count),batlog::Capacity,unsigned(j.minutes),batlog::profileName(j.profile),batteryLog.limitMinutes(),batlog::reason(j.why),WATCHY_BAT_CHARGE_ACTIVE<0);
 }
 void batLogExport(){
  if(batteryLog.active()){Serial.println("BAT LOG EXPORT rejected: STOP first");return;}
@@ -37,7 +37,7 @@ void batLogExport(){
  Serial.println("BATLOG_CSV_BEGIN");
  Serial.println("epoch,adc_mv_min,adc_mv_median,adc_mv_max,raw12_min,raw12_median,raw12_max,mv_valid,raw_valid,rail_suspect,charge_level,charge_known,charging,usb_blocked,calibrated_cell_mv,awake_s,deep_window_s,owner_mask,profile,interval_min");
  for(unsigned i=0;i<j.count;i++){const auto&r=j.rows[i];const auto&s=r.sample;const uint8_t f=s.flags;
-   Serial.printf("%lu,%u,%u,%u,%u,%u,%u,%d,%d,%d,%d,%d,%d,%d,%u,%lu,%lu,%u,%s,%u\\n",(unsigned long)r.epoch,unsigned(s.mvMin),unsigned(s.mvMedian),unsigned(s.mvMax),unsigned(s.rawMin),unsigned(s.rawMedian),unsigned(s.rawMax),bool(f&batlog::MvValid),bool(f&batlog::RawValid),bool(f&batlog::RailSuspect),int(s.charge),bool(f&batlog::ChargeKnown),bool(f&batlog::Charging),bool(f&batlog::UsbBlocked),unsigned(s.cellMv),(unsigned long)r.awakeSec,(unsigned long)r.deepSec,unsigned(r.ownerMask),j.profile==batlog::Profile::Awake?"idle-awake":"ordinary-sleep",unsigned(j.minutes));
+   Serial.printf("%lu,%u,%u,%u,%u,%u,%u,%d,%d,%d,%d,%d,%d,%d,%u,%lu,%lu,%u,%s,%u\\n",(unsigned long)r.epoch,unsigned(s.mvMin),unsigned(s.mvMedian),unsigned(s.mvMax),unsigned(s.rawMin),unsigned(s.rawMedian),unsigned(s.rawMax),bool(f&batlog::MvValid),bool(f&batlog::RawValid),bool(f&batlog::RailSuspect),int(s.charge),bool(f&batlog::ChargeKnown),bool(f&batlog::Charging),bool(f&batlog::UsbBlocked),unsigned(s.cellMv),(unsigned long)r.awakeSec,(unsigned long)r.deepSec,unsigned(r.ownerMask),batlog::profileName(j.profile),unsigned(j.minutes));
  }
  Serial.println("BATLOG_CSV_END");batLogStatus();
 }
