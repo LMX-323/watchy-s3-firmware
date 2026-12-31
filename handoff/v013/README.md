@@ -65,7 +65,7 @@ BLE 已认证会话增加有限可信自动重连（初次仍需物理配对、�
 
 ### PR8 真机问题补充候选
 
-以实际合并后的PR8为基准，只在手动实验增加保守HR-only光学路径和可选计步对比算法。旧严格PPG路径和LEGACY计步保留；SpO2未经标定仍未知，实验算法不进入后台或旧计步累计。操作与待核实清单见 docs/ppg-vendor-recheck.md、docs/combined-device-acceptance.md 及本轮计步说明。实机性能和健康读数仍需独立参考验证。
+以实际合并后的PR8为基准增加保守HR-only光学路径；SpO2未经标定仍未知。计步现仅使用原PROMINENCE方案（无切换入口），第一次升级时旧计步累计和后台授权不继承；后台仍默认关闭，新算法实机手动采样与安全停机验证后方可显式开启。操作与待核实清单见 docs/steps-profiles.md、docs/ppg-vendor-recheck.md、docs/combined-device-acceptance.md。实机性能和健康读数仍需独立参考验证。
 
 ### iPhone 快捷指令天气 / 日历 / 位置
 在 BLE 与天气运行模块同时编译的候选中，经原有手机配对和系统通知授权后，默认接收已认证 iPhone 的 BangleDumpWeather（蓝牙设置可单独关闭「天气同步」）；日历/位置仍需启用独立「日历位置」授权。保留精确 ANCS AppID / 标题 / MessageSize 三阶段校验，不扩大普通通知缓存，不需要 PC/MQTT，不添加唤醒或网络任务。旧 Wi-Fi/USB 天气源及 USB天气工具已退役。手机天气摘要使用独立RTC版本与90分钟TTL，天气详情、日历和位置仅当前受信会话RAM。实际手机兼容与耗电见 [操作与验收](docs/shortcut-sync.md)。
