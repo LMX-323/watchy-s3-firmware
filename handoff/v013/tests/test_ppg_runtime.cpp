@@ -1,4 +1,7 @@
 #include "ppg_runtime.hpp"
+#ifdef PPG_SETTLING_COMPARE
+#include "baseline_ppg_runtime.hpp"
+#endif
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -7,6 +10,7 @@ using lab::ppg::Failure;using watchy::mite::HealthPhase;
 namespace{
 struct Bus{
  uint8_t reg[256]{};unsigned writes=0;uint32_t n=0;bool contact=true,ambient=false,overflow=false,empty=false,wrongId=false,failRead=false,failStop=false,flat=false,drift=false,weak=false,bothWeak=false,saturated=false,failGain=false,noise=false,breakContact=false,mismatch=false,weakPulse=false,oneWeakPulse=false,veryWeakPulse=false,highPulse=false,weakMismatch=false,weakAnti=false,weakNoise=false,irOnly=false,irUnstable=false;
+ int settlingShape=0;double fixtureBpm=75,fixturePhase=0,fixtureAmp=1000;
  bool begin(){reg[0xff]=wrongId?0:0x15;return true;}
  bool write(uint8_t a,uint8_t r,uint8_t v){assert(a==0x57);++writes;if((failStop&&r==9&&v==0x83)||(failGain&&r==0x0a&&v==0x23))return false;reg[r]=v;return true;}
  bool read(uint8_t a,uint8_t r,uint8_t*b,size_t size){
@@ -36,6 +40,24 @@ struct Bus{
    if(saturated)red=250000;
    if(breakContact&&index>=300&&index<550)red=100;
    if(mismatch)red=uint32_t(70000+1000*std::sin(t*2*3.141592653589793*2.4));
+   if(settlingShape){
+     const double v=std::sin(t*2*3.141592653589793*fixtureBpm/60.0+fixturePhase);
+     double r=70000+fixtureAmp*v,i=90000+fixtureAmp*1.6*v;
+     const double early=std::min(std::max(t-2.0,0.0),4.0)*5000.;
+     if(settlingShape==2)r+=early;
+     if(settlingShape==3)i-=early;
+     if(settlingShape==4){r+=early;i-=early;}
+     if(settlingShape==5)r+=t*2500.;
+     if(settlingShape==6)r+=t>=9?20000:0;
+     if(settlingShape==7){r=70000+early;i=90000;}
+     if(settlingShape==8)r+=t>=4?20000:0;
+     if(settlingShape==9){r=70000+1200*std::sin(t*2*3.141592653589793*2.4)+early;}
+     if(settlingShape==10){r+=early;if(t>=7)i=100;}
+     if(settlingShape==11){r+=early;if(t>=9)r+=20000;}
+     if(settlingShape==12)r+=t*450.; // slower trend must still obey final raw guard
+     red=uint32_t(r);ir=uint32_t(i);
+     if(noise){red=uint32_t(r+1200*std::sin(t*2*3.141592653589793*20));}
+   }
    auto put=[&](uint8_t*p,uint32_t x){p[0]=uint8_t(x>>16);p[1]=uint8_t(x>>8);p[2]=uint8_t(x);};put(b,red);put(b+3,ir);return true;
   }
   assert(size==1);*b=reg[r];return true;
@@ -171,4 +193,92 @@ void manualWrist(){
  Rig failure;failure.b.failGain=true;assert(!failure.r.start(0,true,true,AdcChoice::Fixed4));
  assert(failure.b.off()&&!failure.m.started&&!failure.r.awakeRequired());
 }
-int main(){manualWrist();qualityRates();wrist();nominal();rejection();failures();startupGrace();cancel();stopFault();std::cout<<"PPG runtime: 9 groups PASS (manual weak HR only and ADC profile) (wrist gain/filter and safety); physical provenance path mocked, 75 bpm synthetic pulse, SpO2 invalid absent calibration\n";}
+#ifdef PPG_SETTLING_COMPARE
+struct Outcome{bool hr=false,ratio=false;uint16_t bpm=0;unsigned restarts=0,checks=0,rejects=0;};
+template<class R> Outcome drive(Bus& b,Motion& m,R& r,bool manual=true){
+ assert(r.start(0,true,manual));
+ for(unsigned n=20;n<=20000&&r.active();n+=20){m.now=n;r.poll(n,true);}
+ assert(!r.active()&&b.off()&&!m.started&&!r.awakeRequired()&&!r.view().spo2Valid);
+ return {r.view().heartRateValid,bool(r.ratioMilli()),r.view().bpm,0,0,0};
+}
+Outcome before(int shape,double bpm=75,double amp=1000,double phase=0,bool manual=true){
+ Bus b;Motion m;baseline_lab::PpgRetained retained{};baseline_lab::PpgRuntime<Bus,Motion> r(b,m,retained);
+ b.settlingShape=shape;b.fixtureBpm=bpm;b.fixtureAmp=amp;b.fixturePhase=phase;
+ return drive(b,m,r,manual);
+}
+Outcome after(int shape,double bpm=75,double amp=1000,double phase=0,bool manual=true){
+ Rig x;x.b.settlingShape=shape;x.b.fixtureBpm=bpm;x.b.fixtureAmp=amp;x.b.fixturePhase=phase;
+ auto out=drive(x.b,x.m,x.r,manual);const auto& d=x.r.diagnostics();
+ out.restarts=d.settleRestarts;out.checks=d.settleChecks;out.rejects=d.settleRejects;
+ assert(out.restarts<=1);
+ if(!manual)assert(!out.restarts&&!out.checks&&!out.rejects);
+ if(out.hr)assert(d.longest==500&&d.detail.stage==lab::ppg::QualityStage::Complete);
+ return out;
+}
+void settlingCompare(){
+ using namespace lab::ppg;
+ unsigned stableAccepted=0,stableRejected=0,improved=0,negative=0;
+ for(double bpm:{35.,40.,45.,60.,75.,90.,120.,150.,180.,196.})
+ for(double amp:{100.,300.,1000.,6000.,8500.})for(double phase:{0.,.6,1.8,3.,4.7,5.9}){
+  auto a=before(1,bpm,amp,phase),b=after(1,bpm,amp,phase);
+  if(a.hr){++stableAccepted;if(!b.hr||a.ratio!=b.ratio||a.bpm!=b.bpm)std::printf("stable mismatch bpm %.0f amp %.0f phase %.1f %d/%d %u/%u %u\n",bpm,amp,phase,a.hr,b.hr,a.bpm,b.bpm,b.restarts);assert(b.hr&&a.ratio==b.ratio&&a.bpm==b.bpm);}
+  else{++stableRejected;assert(!b.hr);}
+  // Background is intentionally unchanged, including on these edge rates.
+  auto x=before(1,bpm,amp,phase,false),y=after(1,bpm,amp,phase,false);
+  assert(x.hr==y.hr&&x.ratio==y.ratio&&x.bpm==y.bpm);
+ }
+ for(int k:{2,3,4,8}){
+  auto a=before(k),b=after(k);
+  if(!a.hr&&b.hr&&b.ratio&&b.restarts==1)++improved;
+  assert(!a.hr&&b.hr&&b.ratio&&b.restarts==1&&b.bpm>=74&&b.bpm<=76);
+ }
+ for(int k:{5,6,7,9,10,11}){
+  auto a=before(k),b=after(k);if(a.hr||b.hr||b.ratio)std::fprintf(stderr,"negative mismatch shape %d baseline %d candidate %d restarts %u\n",k,a.hr,b.hr,b.restarts);assert(!a.hr&&!b.hr&&!b.ratio);++negative;
+ }
+ // Direct bounds: identical constant blocks, exactly 3%, just over 3%,
+ // and opposite slope signs. These are preflight only, not pulse evidence.
+ for(int delta:{0,2100,2101}){
+   WristWindow w;
+   for(unsigned k=0;k<200;++k)assert(w.add(70000+(k>=100?delta:0),90000));
+   auto d=w.provisionalTrend();assert(d.rejectMask==(delta>2100?1:0)&&d.redThresholdPermille==30&&d.irThresholdPermille==30);
+ }
+ WristWindow p;for(unsigned k=0;k<200;++k)assert(p.add(k<100?70000:75000,k<100?90000:83000));
+ auto pD=p.provisionalTrend();assert(pD.rejectMask==3&&pD.red==TrendBand::UpOver6&&pD.ir==TrendBand::DownOver6);
+ // Full raw drift with normal pulsation, distinguish both channels and
+ // unassessed filtered/half stages. Later drift after 200 is not rescued.
+ WristWindow q;for(unsigned k=0;k<500;++k){
+  const auto w=std::sin(k/50.*2*3.141592653589793*1.25);
+  assert(q.add(uint32_t(70000+1000*w+k*28),uint32_t(90000+1600*w-k*30)));
+ }
+ Quality state;QualityDetail detail;assert(!q.estimate(state,detail,true).heartRateValid);
+ assert(state==Quality::Drift&&detail.stage==QualityStage::RawDrift&&detail.fullDriftMask==3);
+ assert(detail.redTrend.full==TrendBand::UpOver6&&detail.irTrend.full==TrendBand::DownOver6);
+ assert(detail.filteredRed==PiBand::Unknown&&detail.half1Red==PiBand::Unknown&&detail.halfDriftMask==0);
+ // Full baseline can be flat while one or both half-window fits fail.
+ WristWindow h;for(unsigned k=0;k<500;++k){
+  const double wave=std::sin(k/50.*2*3.141592653589793*1.25);
+  const double triangle=50.*std::min(k,499u-k);
+  assert(h.add(uint32_t(70000+1000*wave+triangle),uint32_t(90000+1600*wave)));
+ }
+ Quality hq;QualityDetail hd;assert(!h.estimate(hq,hd,true).heartRateValid);
+ assert(hq==Quality::Drift&&hd.stage==QualityStage::HalfDrift&&hd.fullDriftMask==0&&(hd.halfDriftMask&5)==5);
+ assert(hd.filteredRed!=PiBand::Unknown&&hd.half1Red!=PiBand::Unknown);
+ Rig shortTime;assert(shortTime.r.start(0,true,true));
+ for(unsigned n=10;n<=8000&&shortTime.r.active();n+=10){shortTime.m.now=n;shortTime.r.poll(n,true);}
+ assert(shortTime.r.failure()==Failure::Timing&&shortTime.r.diagnostics().timing==TimingDetail::ProvisionalShort&&shortTime.b.off());
+ Rig longTime;assert(longTime.r.start(0,true,true));
+ for(unsigned n=24;n<=9000&&longTime.r.active();n+=24){longTime.m.now=n;longTime.r.poll(n,true);}
+ assert(longTime.r.failure()==Failure::Timing&&longTime.r.diagnostics().timing==TimingDetail::ProvisionalLong&&longTime.b.off());
+ Rig t;t.b.settlingShape=4;assert(t.r.start(0,true,true));t.run(20,6500);
+ assert(t.r.active()&&t.r.diagnostics().settleRestarts==1&&t.r.diagnostics().lastSettleRejected.rejectMask==3);
+ t.m.moving=true;t.run(6520,7300);t.m.moving=false;t.run(7320,15000);
+ assert(t.r.diagnostics().settleRestarts==1);t.r.cancel(15020);assert(t.b.off()&&!t.r.awakeRequired());
+ Rig cancel;cancel.b.settlingShape=2;assert(cancel.r.start(0,true,true));cancel.r.cancel(20);assert(cancel.b.off()&&!cancel.r.awakeRequired());
+ std::printf("PASS settling comparison: %u stable accepted equivalently, %u stable rejected equivalently, %u early transient recoveries, %u persistent/late/invalid negatives rejected; identical background; boundary/dual drift/stop guards\n",stableAccepted,stableRejected,improved,negative);
+}
+#endif
+int main(){
+#ifdef PPG_SETTLING_COMPARE
+ settlingCompare();
+#endif
+ manualWrist();qualityRates();wrist();nominal();rejection();failures();startupGrace();cancel();stopFault();std::cout<<"PPG runtime: 9 groups PASS (manual weak HR only and ADC profile) (wrist gain/filter and safety); physical provenance path mocked, 75 bpm synthetic pulse, SpO2 invalid absent calibration\n";}

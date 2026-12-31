@@ -7,7 +7,14 @@ namespace lab { namespace ppg {
 enum class Quality:uint8_t{NotRun,Complete,Count,Contact,Drift,Perfusion,CrossCorrelation,Period,Consistency,Ratio,HeartOnly,HeartIrOnly};
 // Quantized amplitude category only: no waveform/physiological values.
 enum class PiBand:uint8_t{Unknown,Zero,BelowWeak,Weak,Normal,High};
-struct QualityDetail{PiBand rawRed=PiBand::Unknown,rawIr=PiBand::Unknown,filteredRed=PiBand::Unknown,filteredIr=PiBand::Unknown,half1Red=PiBand::Unknown,half1Ir=PiBand::Unknown,half2Red=PiBand::Unknown,half2Ir=PiBand::Unknown;bool weakAttempt=false,irAttempt=false;};
+// Signed relative baseline trend, quantized; zero means not evaluated.
+enum class TrendBand:uint8_t{Unknown,DownOver6,Down3To6,Down1To3,Within1,Up1To3,Up3To6,UpOver6};
+enum class QualityStage:uint8_t{NotRun,Count,RawContact,Provisional,RawDrift,RawPerfusion,FilteredPerfusion,HalfDrift,HalfPerfusion,CrossCorrelation,Period,Consistency,Ratio,Complete};
+struct DriftSummary{
+ TrendBand full=TrendBand::Unknown,quarter[4]{},between[3]{};
+};
+struct ProvisionalTrend{TrendBand red=TrendBand::Unknown,ir=TrendBand::Unknown;uint8_t rejectMask=0;uint8_t redThresholdPermille=0,irThresholdPermille=0;};
+struct QualityDetail{QualityStage stage=QualityStage::NotRun;DriftSummary redTrend{},irTrend{};uint8_t fullDriftMask=0,halfDriftMask=0;PiBand rawRed=PiBand::Unknown,rawIr=PiBand::Unknown,filteredRed=PiBand::Unknown,filteredIr=PiBand::Unknown,half1Red=PiBand::Unknown,half1Ir=PiBand::Unknown,half2Red=PiBand::Unknown,half2Ir=PiBand::Unknown;bool weakAttempt=false,irAttempt=false;};
 namespace quality {
 struct Linear {
  double avg=0,slope=0,center=0,energy=0;
@@ -82,6 +89,49 @@ inline bool peakTrain(const uint32_t*x,size_t n,const Linear&a,int lag,double bp
 }
 inline bool absoluteFloor(const Linear&a,size_t n){return std::sqrt(a.energy/double(n))>=20.0;}
 inline bool drift(const Linear& a,size_t n){return a.avg<=0||std::abs(a.slope)*n/a.avg>0.06;}
+inline TrendBand trendBand(double relative){
+ if(relative<-.06)return TrendBand::DownOver6;
+ if(relative<-.03)return TrendBand::Down3To6;
+ if(relative<-.01)return TrendBand::Down1To3;
+ if(relative<=.01)return TrendBand::Within1;
+ if(relative<=.03)return TrendBand::Up1To3;
+ if(relative<=.06)return TrendBand::Up3To6;
+ return TrendBand::UpOver6;
+}
+inline double mean(const uint32_t*x,size_t first,size_t n){
+ uint32_t total=0; // at most 500*262143 fits comfortably
+ for(size_t i=0;i<n;++i)total+=x[first+i];
+ return double(total)/double(n);
+}
+inline double blockVariation(const uint32_t*x,size_t first,size_t n,double avg){
+ if(avg<=0)return 0.0;
+ double energy=0;
+ for(size_t i=0;i<n;++i){const double v=double(x[first+i])-avg;energy+=v*v;}
+ return std::sqrt(energy/double(n))/avg;
+}
+// Allow bounded phase uncertainty of two 2-second pulse averages. The
+// preflight is an admission heuristic; the strict full-window 6% guard is
+// independent and unchanged. Never exceed 6% preflight tolerance either.
+inline double provisionalThreshold(const uint32_t*x,size_t block,double left,double right){
+ const double variation=std::min(blockVariation(x,0,block,left),blockVariation(x,block,block,right));
+ return .03+std::min(.03,.50*variation);
+}
+inline double relativeMeanChange(double left,double right){
+ return left>0&&right>0?(right-left)/std::min(left,right):1.0;
+}
+inline DriftSummary summarizeDrift(const uint32_t*x,size_t n,const Linear& full){
+ DriftSummary d{};
+ if(full.avg>0)d.full=trendBand(full.slope*n/full.avg);
+ const size_t quarter=n/4;
+ double prev=0;
+ for(size_t k=0;k<4;++k){
+  const auto f=fit(x,k*quarter,quarter);
+  if(f.avg>0)d.quarter[k]=trendBand(f.slope*quarter/f.avg);
+  if(k&&prev>0&&f.avg>0)d.between[k-1]=trendBand(relativeMeanChange(prev,f.avg));
+  prev=f.avg;
+ }
+ return d;
+}
 inline double cross(const uint32_t*ir,const uint32_t*red,size_t first,size_t n,const Linear&a,const Linear&b){
  double xy=0;
  for(size_t i=0;i<n;++i)xy+=ac(ir,first,i,a)*ac(red,first,i,b);
@@ -101,7 +151,24 @@ inline void smooth(uint32_t*x,size_t n){
 }
 class WristWindow{
 public:
- static constexpr size_t Samples=500;
+ static constexpr size_t Samples=500,ProvisionalSamples=200;
+ // Check two 100-pair (2s) contact-valid blocks in the existing window.
+ // This screens gross early settling, not every physiological baseline change;
+ // a stable provisional prefix still must pass the original full/half guards.
+ ProvisionalTrend provisionalTrend()const{
+  using namespace quality;
+  ProvisionalTrend d{};
+  if(n_!=ProvisionalSamples)return d;
+  constexpr size_t block=ProvisionalSamples/2;
+  const double r1=mean(red_,0,block),r2=mean(red_,block,block),i1=mean(ir_,0,block),i2=mean(ir_,block,block);
+  const double r=relativeMeanChange(r1,r2),i=relativeMeanChange(i1,i2);
+  const double rLimit=provisionalThreshold(red_,block,r1,r2),iLimit=provisionalThreshold(ir_,block,i1,i2);
+  d.red=trendBand(r);d.ir=trendBand(i);
+  d.redThresholdPermille=uint8_t(std::lround(rLimit*1000));d.irThresholdPermille=uint8_t(std::lround(iLimit*1000));
+  if(std::abs(r)>rLimit)d.rejectMask|=1u;
+  if(std::abs(i)>iLimit)d.rejectMask|=2u;
+  return d;
+ }
  size_t count()const{return n_;}
  void clear(){std::fill(red_,red_+Samples,0u);std::fill(ir_,ir_+Samples,0u);n_=0;}
  bool add(uint32_t r,uint32_t i){
@@ -111,20 +178,23 @@ public:
  watchy::health::Estimate estimate(Quality& q){QualityDetail d;return estimate(q,d,false,false);}
  watchy::health::Estimate estimate(Quality& q,QualityDetail& d,bool manualWeak,bool irMotionQuiet=false){
   using namespace quality;
-  d={};q=Quality::Count;if(n_!=Samples)return {};
-  q=Quality::Contact;
+  d={};d.stage=QualityStage::Count;q=Quality::Count;if(n_!=Samples)return {};
+  d.stage=QualityStage::RawContact;q=Quality::Contact;
   for(size_t i=0;i<n_;++i)if(red_[i]<12000||red_[i]>240000||ir_[i]<12000||ir_[i]>240000)return {};
   auto a=fit(ir_,0,n_),b=fit(red_,0,n_);
   double pi=0,pr=0,rawPi=0,rawPr=0;
   d.rawIr=perfusionBand(a,n_,rawPi);d.rawRed=perfusionBand(b,n_,rawPr);
-  q=Quality::Drift;if(drift(a,n_)||drift(b,n_))return {};
-  q=Quality::Perfusion;
+  d.redTrend=summarizeDrift(red_,n_,b);d.irTrend=summarizeDrift(ir_,n_,a);
+  d.stage=QualityStage::RawDrift;q=Quality::Drift;
+  d.fullDriftMask=uint8_t((drift(b,n_)?1:0)|(drift(a,n_)?2:0));
+  if(d.fullDriftMask)return {};
+  d.stage=QualityStage::RawPerfusion;q=Quality::Perfusion;
   const bool rawStrict=d.rawIr==PiBand::Normal&&d.rawRed==PiBand::Normal;
   const bool rawIrCandidate=manualWeak&&irMotionQuiet&&d.rawIr==PiBand::Normal&&notHigh(d.rawRed);
   if(!rawStrict&&(!manualWeak||!weakBand(d.rawIr)||!weakBand(d.rawRed))&&!rawIrCandidate)return {};
   const bool rawFloor=absoluteFloor(a,n_)&&absoluteFloor(b,n_);
   const bool rawIrFloor=absoluteFloor(a,n_);
-  smooth(ir_,n_);smooth(red_,n_);
+  d.stage=QualityStage::FilteredPerfusion;smooth(ir_,n_);smooth(red_,n_);
   a=fit(ir_,0,n_);b=fit(red_,0,n_);
   d.filteredIr=perfusionBand(a,n_,pi);d.filteredRed=perfusionBand(b,n_,pr);
   if((!weakBand(d.filteredIr)||!weakBand(d.filteredRed))&&!rawIrCandidate)return {};
@@ -134,7 +204,10 @@ public:
   double hi1=0,hr1=0,hi2=0,hr2=0;
   d.half1Ir=perfusionBand(i1,half,hi1);d.half1Red=perfusionBand(r1,half,hr1);
   d.half2Ir=perfusionBand(i2,half,hi2);d.half2Red=perfusionBand(r2,half,hr2);
-  if(drift(i1,half)||drift(r1,half)||drift(i2,half)||drift(r2,half))return {};
+  d.stage=QualityStage::HalfDrift;
+  d.halfDriftMask=uint8_t((drift(r1,half)?1:0)|(drift(i1,half)?2:0)|(drift(r2,half)?4:0)|(drift(i2,half)?8:0));
+  if(d.halfDriftMask){q=Quality::Drift;return {};}
+  d.stage=QualityStage::HalfPerfusion;
   const bool strict=rawStrict&&d.filteredIr==PiBand::Normal&&d.filteredRed==PiBand::Normal&&
     d.half1Ir==PiBand::Normal&&d.half1Red==PiBand::Normal&&d.half2Ir==PiBand::Normal&&d.half2Red==PiBand::Normal;
   const bool pairedWeak=manualWeak&&weakBand(d.rawIr)&&weakBand(d.rawRed)&&weakBand(d.filteredIr)&&weakBand(d.filteredRed)&&
@@ -150,34 +223,35 @@ public:
     d.filteredIr==PiBand::Normal&&d.half1Ir==PiBand::Normal&&d.half2Ir==PiBand::Normal&&
     absoluteFloor(a,n_)&&absoluteFloor(i1,half)&&absoluteFloor(i2,half);
   if(irOnly){
-   d.irAttempt=true;q=Quality::Period;
+   d.irAttempt=true;d.stage=QualityStage::Period;q=Quality::Period;
    const Period all=period(ir_,0,n_,a),first=period(ir_,0,half,i1),second=period(ir_,half,half,i2);
    if(!all.lag||!first.lag||!second.lag||all.strength<0.90||first.strength<0.90||second.strength<0.90)return {};
    const double bpm=3000.0/all.lag;
-   q=Quality::Consistency;
+   d.stage=QualityStage::Consistency;q=Quality::Consistency;
    if(bpm<35||bpm>200||std::abs(3000.0/first.lag-bpm)>5.0||std::abs(3000.0/second.lag-bpm)>5.0||
       !peakTrain(ir_,n_,a,all.lag,bpm))return {};
-   watchy::health::Estimate e;e.heartRateValid=true;e.bpm=uint16_t(std::lround(bpm));q=Quality::HeartIrOnly;
+   watchy::health::Estimate e;e.heartRateValid=true;e.bpm=uint16_t(std::lround(bpm));q=Quality::HeartIrOnly;d.stage=QualityStage::Complete;
    return e;
   }
   // Dual-channel weak is only low relative perfusion, never high, flat or
   // failed contact/motion. Preserve strict R and background gates.
   if(!strict){if(!pairedWeak)return {};d.weakAttempt=true;}
   const double minCross=strict?0.60:0.85, minPeriod=strict?0.66:0.85, tolerance=strict?8.0:5.0;
-  q=Quality::CrossCorrelation;
+  d.stage=QualityStage::CrossCorrelation;q=Quality::CrossCorrelation;
   if(cross(ir_,red_,0,n_,a,b)<minCross||cross(ir_,red_,0,half,i1,r1)<minCross||cross(ir_,red_,half,half,i2,r2)<minCross)return {};
-  q=Quality::Period;const auto whole=period(ir_,0,n_,a),red=period(red_,0,n_,b);
+  d.stage=QualityStage::Period;q=Quality::Period;const auto whole=period(ir_,0,n_,a),red=period(red_,0,n_,b);
   const auto p1=period(ir_,0,half,i1),p2=period(ir_,half,half,i2),rP1=period(red_,0,half,r1),rP2=period(red_,half,half,r2);
   const Period periods[]={whole,red,p1,p2,rP1,rP2};
   for(const auto& v:periods)if(!v.lag||v.strength<minPeriod)return {};
   const double bpm=3000.0/whole.lag,ratio=pr/pi;
-  q=Quality::Consistency;if(bpm<35||bpm>200)return {};
+  d.stage=QualityStage::Consistency;q=Quality::Consistency;if(bpm<35||bpm>200)return {};
   for(const auto& v:periods)if(std::abs(3000.0/v.lag-bpm)>tolerance)return {};
   if(std::abs((hr1/hi1)/ratio-1.0)>0.35||std::abs((hr2/hi2)/ratio-1.0)>0.35)return {};
-  q=Quality::Ratio;if(!std::isfinite(ratio)||ratio<=0.0||(strict&&(ratio<0.1||ratio>5.0)))return {};
+  d.stage=QualityStage::Ratio;q=Quality::Ratio;if(!std::isfinite(ratio)||ratio<=0.0||(strict&&(ratio<0.1||ratio>5.0)))return {};
   watchy::health::Estimate e;e.heartRateValid=true;e.bpm=uint16_t(std::lround(bpm));
   if(strict){e.ratioValid=true;e.ratioMilli=uint16_t(std::lround(ratio*1000));q=Quality::Complete;}
   else q=Quality::HeartOnly; // No R, cache, background verification or SpO2.
+  d.stage=QualityStage::Complete;
   return e;
  }
 private:

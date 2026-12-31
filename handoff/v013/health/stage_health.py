@@ -22,7 +22,7 @@ def install(base, work, target):
          '''}else if(h.phase==HealthPhase::Result&&!ox&&h.ratioMilli){
   std::snprintf(b,sizeof b,"血氧未验证 R=%u.%03u",unsigned(h.ratioMilli/1000),unsigned(h.ratioMilli%1000));
   center(b,100,141,sm);
- }else center(h.phase==HealthPhase::Result&&!ox?"血氧未验证":status,100,141,sm);''')
+ }else center(h.phase==HealthPhase::Result&&!ox?"仅心率 R--":status,100,141,sm);''')
     edit(zh,' center("非医疗 仅参考",100,168,sm);', ''' if(h.backgroundVerified){
   if(h.backgroundMinutes)std::snprintf(b,sizeof b,"BG %um / UP DN",unsigned(h.backgroundMinutes));
   else std::snprintf(b,sizeof b,"BG OFF / UP DN");
@@ -246,6 +246,17 @@ void action(uint8_t mask){''')
   Serial.printf("PPG AMP raw_red=%u raw_ir=%u filtered_red=%u filtered_ir=%u half1_red=%u half1_ir=%u half2_red=%u half2_ir=%u weak_attempt=%d ir_attempt=%d ir_quiet=%d adc_choice=%u next_manual_adc=%u\\n",
     unsigned(qd.rawRed),unsigned(qd.rawIr),unsigned(qd.filteredRed),unsigned(qd.filteredIr),unsigned(qd.half1Red),unsigned(qd.half1Ir),
     unsigned(qd.half2Red),unsigned(qd.half2Ir),qd.weakAttempt,qd.irAttempt,pd.irQuiet,unsigned(pd.adcChoice),unsigned(nextManualAdc));
+  Serial.printf("PPG STABILITY manual=%d checks=%u rejects=%u restarts=%u red=%u ir=%u mask=%u limits=%u,%u rejected_red=%u rejected_ir=%u rejected_mask=%u rejected_limits=%u,%u\\n",
+    pd.settlingManual,unsigned(pd.settleChecks),unsigned(pd.settleRejects),unsigned(pd.settleRestarts),
+    unsigned(pd.lastSettle.red),unsigned(pd.lastSettle.ir),unsigned(pd.lastSettle.rejectMask),unsigned(pd.lastSettle.redThresholdPermille),unsigned(pd.lastSettle.irThresholdPermille),
+    unsigned(pd.lastSettleRejected.red),unsigned(pd.lastSettleRejected.ir),unsigned(pd.lastSettleRejected.rejectMask),unsigned(pd.lastSettleRejected.redThresholdPermille),unsigned(pd.lastSettleRejected.irThresholdPermille));
+  Serial.printf("PPG DRIFT stage=%u full_mask=%u half_mask=%u red_full=%u ir_full=%u\\n",
+    unsigned(qd.stage),unsigned(qd.fullDriftMask),unsigned(qd.halfDriftMask),unsigned(qd.redTrend.full),unsigned(qd.irTrend.full));
+  Serial.printf("PPG SEG red_q=%u,%u,%u,%u ir_q=%u,%u,%u,%u red_between=%u,%u,%u ir_between=%u,%u,%u\\n",
+    unsigned(qd.redTrend.quarter[0]),unsigned(qd.redTrend.quarter[1]),unsigned(qd.redTrend.quarter[2]),unsigned(qd.redTrend.quarter[3]),
+    unsigned(qd.irTrend.quarter[0]),unsigned(qd.irTrend.quarter[1]),unsigned(qd.irTrend.quarter[2]),unsigned(qd.irTrend.quarter[3]),
+    unsigned(qd.redTrend.between[0]),unsigned(qd.redTrend.between[1]),unsigned(qd.redTrend.between[2]),
+    unsigned(qd.irTrend.between[0]),unsigned(qd.irTrend.between[1]),unsigned(qd.irTrend.between[2]));
   Serial.printf("PPG BG interval_min=%u manual_verified=%d awake_window=%d unknown_battery_allowed=%d\\n",unsigned(ppgSchedule.interval()),ppgSchedule.verified(),healthBackgroundActive,ppgSchedule.allowUnknownBattery());''')
     edit('bool stepSafe(){return enabled', 'bool stepSafe(){return !healthRuntime.awakeRequired()&&enabled')
     edit('  lab::restoreSteps();','  lab::restoreSteps();\n  if(lab::boardOK()){lab::healthRuntime.recover(millis());lab::restoreHealthSchedule();}')

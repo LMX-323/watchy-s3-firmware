@@ -1,0 +1,25 @@
+Watchy-S3 manual PPG provisional stabilization + anonymous drift diagnostics
+Final tested base 1b4cb2574dce3d95899ed14d048ea1aaed9354a8, tree 23a880f14a4883984fddc203c2dc1ac3debbe439 (PR11 integrated; sole PROMINENCE step retained).
+Source code commit fcc852da49e1159fcecf11ed8075f9a1e228295a, tree 238a1371a077192cef692c9def51834a0d81f3ec; final delta adds this evidence only.
+PPG baseline for differential host tests: 1cfd749291c868f06cd98484ee9e41237ec9445e. PR11 does not alter those baseline PPG source files.
+No physical sensor data, private inputs or real device operation; all test output below synthetic.
+
+Target compile:
+Arduino CLI 1.3.1 / ESP32 core 3.3.5 / esptool 5.1.0. Verified downloaded core/toolchain/SDK archives against package index SHA-256; pinned MiteOS c133347aef9448abefb2ef005d660e6592de02c3 and Adafruit-GFX d4720987895bc49bdb38beb9d3e288de8bd59078.
+Original archive SHA256 08241ef49f601ea4cc0a2391d6d15619fbad943cd60c886402e15d971401a372; staged 112-file canonical manifest 2f0cfb91f4a607ce8b14bc5111140759722bd12f4c6d4ac3cff700eca9c6a851.
+FQBN esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,FlashMode=dio
+Use stage_v013.py generated include_flags.txt for compiler.cpp.extra_flags AND compiler.c.extra_flags; link_flags.txt for compiler.c.elf.extra_flags. Default no optional runtime; all five --ble-runtime --wifi-runtime --steps-runtime --health-runtime --weather-runtime (iPhone route, no obsolete WiFi/USB weather owner).
+Default program 824907 B / static RAM 54696 B; app 825216 B SHA256 bc9d4954fdf7eb1d4abcc990f1d8529717229bc48c5b13c6ff88ff9363ea480b.
+All-five program 1610311 B / static RAM 101540 B; app 1610624 B SHA256 8dc71c1c111af6495dc7f1ad23166de638441547b67739f9dd17adfe9e6765da.
+Offline image-info: both ESP32-S3 chip ID 9, DIO 16MB/80MHz; image checksum and validation hash valid. Seven wifiNvsLinkGuard references in all-five ELF and all eight NVS wrap flags intact; aos_step_detect_init only (no init_profile).
+No firmware binary published; host-side compilation/link does not prove physical accuracy, actual power, scheduling or safe operating temperature.
+
+Synthetic host replay:
+- test_ppg_settling.sh: exact previous runtime vs candidate, 300 steady rate/phase/amplitude fixtures, 216 accepted identically (HR, R validity, pulse), 84 rejected identically. Background across 300 fixtures identical. Four intentional early transient red, IR, opposite-channel and step changes: old rejected, candidate passed only after fresh 500-pair window. Six persistent/late/flat/inconsistent/contact-loss/additional-step controls rejected on both. Includes exact nominal 3% boundary and over-threshold, opposite trend signs, full raw vs filtered half drift and not-assessed PI, provisional timing failures, cancellation and one-restart limit across motion interruptions. This is not an independent clinical dataset; no false acceptance introduced in these negative fixtures, not a generalized specificity claim.
+- test_ppg_strict_compare.cpp exact base quality header: 378 full-window fixtures, 54 accepted, 324 rejected; validity, HR, R, SpO2 identical on strict route. Difference in half-drift reporting is intentional (Drift rather than Perfusion); no change to accepted strict estimate. No detrend rescue.
+- test_ppg_runtime.sh: 9 runtime groups and 6 background groups passed, including HR-only/IR-only/one-shot ADC, no-contact, motion, low battery, read faults, cancel, stop readback/lock, schedule/clock/RTC/no catch-up. No new background permission.
+- test_ppg_motion_timing.sh: original MotionGate exact limits/state against 4000 deterministic samples and boundary vectors, 8 actual mock BMA phase paths, 18ms baseline failure reproduced, bounded <=24B FIFO split read, real >60ms gap reset, repeated gaps reject, FIFO/time/I/O distinctions, verified sensor restore, one initial manual frame and no intermediate/background frame.
+- Actual staged check_ppg_motion_stage.py, check_combined_stage.py, check_ppg_wrist_stage.py, check_sensor_experiments_stage.py, check_power_stage.py, check_transport_stage.py, check_settings_stage.py, check_info_stage.py all pass (single bus, unchanged sleep/USB/stop/owner guards, new status lines absent from default, original step estimator and iPhone-only weather).
+- Retained shortcut/parser routes, 353 in-flight permission-revocation splits, weather-only default, private data opt-in, source/size/freshness, fuzz; ANCS privacy 8 groups, transport 4, pairing 6, USB 18 tests all passed.
+- Actual staged renderer: Health entry/start/cancel/ratio vs HR-only/invalid oxygen hidden/stop-unverified; Steps entry/unknown/zero/partial marker; 16 settings frames, 384 maintenance renders, alignment and mixed-script ink metrics; 23 information frames and physical navigation model all pass.
+Physical placement and failure site remain local labels, not inferred from aggregate diagnostics. See docs/ppg-settling.md for local worksheet and retest, and separate calibration boundary. Physical sensor, temperature, accuracy, battery and actual timing unverified.

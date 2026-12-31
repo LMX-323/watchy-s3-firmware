@@ -13,8 +13,8 @@ constexpr uint8_t Address=0x57,Part=0x15,Mode=0x09,LedRed=0x0c,LedIr=0x0d;
 enum class Failure:uint8_t{None,Unavailable,LowBattery,Motion,Driver,Contact,Signal,Timing,Timeout,Cancelled,StopUnverified};
 enum class AdcChoice:uint8_t{Auto,Fixed8,Fixed4};
 // Failure enum/number stays unchanged; detail distinguishes Timing and bus faults.
-enum class TimingDetail:uint8_t{None,PollLate,Ambient,PowerReady,Overflow,Pointer,FullAmbiguous,Backlog,NoData,WindowShort,WindowLong,StatusRead,PointerRead,FifoRead};
-enum class WindowBreak:uint8_t{Motion,Optical};
+enum class TimingDetail:uint8_t{None,PollLate,Ambient,PowerReady,Overflow,Pointer,FullAmbiguous,Backlog,NoData,WindowShort,WindowLong,StatusRead,PointerRead,FifoRead,ProvisionalShort,ProvisionalLong};
+enum class WindowBreak:uint8_t{Motion,Optical,Settling};
 struct Diagnostics{
  uint16_t motionMissing=0,motionGate=0,lowRed=0,lowIr=0,highRed=0,highIr=0,accepted=0,windowResets=0,longest=0;
  uint8_t gainChanged=0,adcConfig=0x43;Quality quality=Quality::NotRun;
@@ -23,6 +23,8 @@ struct Diagnostics{
  uint16_t resetMotion=0,resetOptical=0,discardedMotion=0,fifoEmpty=0,fifoCatchup=0;
  uint16_t maxMotionGap=0,maxLoopGap=0,maxPollGap=0;
  uint8_t fifoMax=0;TimingDetail timing=TimingDetail::None;
+ uint8_t settleChecks=0,settleRejects=0,settleRestarts=0;ProvisionalTrend lastSettle{},lastSettleRejected{};
+ bool settlingManual=false;
 };
 }
 // Driver owns only MAX30102. Step owner handles BMA422 motion on same serial bus.
@@ -81,7 +83,9 @@ class PpgRuntime{
   }
   void clearWindow(ppg::WindowBreak reason=ppg::WindowBreak::Motion){
     if(window_.count()){
-      inc(diag_.windowResets);if(reason==ppg::WindowBreak::Motion)inc(diag_.resetMotion);else inc(diag_.resetOptical);
+      inc(diag_.windowResets);
+      if(reason==ppg::WindowBreak::Motion)inc(diag_.resetMotion);
+      else if(reason==ppg::WindowBreak::Optical)inc(diag_.resetOptical);
       window_.clear();
     }
     windowAt_=0;v_.progressPct=0;irMotionQuiet_=true;
@@ -135,7 +139,7 @@ public:
   bool start(uint32_t now,bool allowed,bool manual=false,ppg::AdcChoice adc=ppg::AdcChoice::Auto){
     if(awakeRequired()||!allowed||(!manual&&adc!=ppg::AdcChoice::Auto)||
        (adc!=ppg::AdcChoice::Auto&&adc!=ppg::AdcChoice::Fixed8&&adc!=ppg::AdcChoice::Fixed4))return false;
-    clearResult();clearWindow();diag_={};diag_.adcChoice=adc;
+    clearResult();clearWindow();diag_={};diag_.adcChoice=adc;diag_.settlingManual=manual;
     diag_.adcConfig=adc==ppg::AdcChoice::Fixed4?AdcHighGain:AdcDefault;
     weakStreak_=0;gainDone_=adc!=ppg::AdcChoice::Auto;manual_=manual;motionGate_.reset();seenMotion_=false;firstPoll_=firstLoop_=true;dropAfterMotion_=warmupFlush_=true;warmFrameSubmitted_=false;
     motionTouched_=true; // motionStart may partially expose hardware
@@ -273,6 +277,25 @@ public:
       inc(diag_.accepted);diag_.longest=std::max<uint16_t>(diag_.longest,uint16_t(window_.count()));
       v_.progressPct=uint8_t(window_.count()*100u/ppg::WristWindow::Samples);
       v_.signal=watchy::mite::Signal::Good;
+      if(manual_&&window_.count()==ppg::WristWindow::ProvisionalSamples){
+        // Only manual sessions may discard an unstable initial prefix once.
+        // No detrend rescue, no shorter window; first accepted sample after a
+        // restart gets a new time/quiet-motion anchor. Existing time gate stays.
+        const uint32_t elapsed=now-windowAt_;
+        if(elapsed<3740||elapsed>4260){timing(elapsed<3740?ppg::TimingDetail::ProvisionalShort:ppg::TimingDetail::ProvisionalLong,now);return;}
+        ++diag_.settleChecks;diag_.lastSettle=window_.provisionalTrend();
+        if(diag_.lastSettle.rejectMask){
+          ++diag_.settleRejects;diag_.lastSettleRejected=diag_.lastSettle;
+          if(diag_.settleRestarts||uint32_t(now-start_)>=10000){
+            diag_.quality=ppg::Quality::Drift;diag_.detail.stage=ppg::QualityStage::Provisional;
+            finish(ppg::Failure::Signal,now);return;
+          }
+          ++diag_.settleRestarts;clearWindow(ppg::WindowBreak::Settling);v_.signal=watchy::mite::Signal::Poor;
+          // Discard remaining pairs in this batch, avoiding timestamps
+          // inherited from the rejected window. Next FIFO service starts fresh.
+          return;
+        }
+      }
       if(window_.count()==ppg::WristWindow::Samples){
         // The sample rate is register-derived (50 SPS); also reject gross timing mismatch.
         const uint32_t dt=now-windowAt_;
