@@ -18,7 +18,9 @@ a.add_argument('--wifi-runtime',action='store_true',help='compile guarded real W
 a.add_argument('--battery-log',action='store_true',help='dedicated bounded RTC battery diagnostic profile; default firmware unchanged')
 a.add_argument('--battery-persist',action='store_true',help='opt-in non-formatting file backend; locked unless verified geometry flags supplied')
 a.add_argument('--battery-full',action='store_true',help='guarded natural full-test mode; requires explicit physical evidence before enabling runtime gates')
+a.add_argument("--battery-trend",action="store_true",help="TF raw probe, separate storage verification, supervised bounded ADC trend")
 args=a.parse_args()
+if args.battery_trend and (not args.battery_persist or args.battery_full): raise SystemExit("--battery-trend requires --battery-log --battery-persist and excludes --battery-full")
 if args.battery_full and not args.battery_persist: raise SystemExit('--battery-full needs --battery-persist')
 if args.battery_persist and not args.battery_log: raise SystemExit('--battery-persist needs --battery-log')
 if args.health_runtime and not args.steps_runtime: raise SystemExit('Health runtime requires --steps-runtime for verified shared motion ownership')
@@ -120,6 +122,11 @@ if args.battery_log:
 if args.battery_persist:
     from battery.stage_persist import patch_entry as patch_persist_entry
     patch_persist_entry(target/'Zhiyu.ino')
+if args.battery_trend:
+    from battery.stage_trend import patch_entry as patch_trend_entry
+    from battery.stage_full import patch_sleep
+    patch_trend_entry(target/'Zhiyu.ino')
+    patch_sleep(target/'sleep_runtime.hpp')
 if args.battery_full:
     from battery.stage_full import patch_entry as patch_full_entry, patch_sleep, patch_runtime
     patch_full_entry(target/'Zhiyu.ino')
@@ -136,3 +143,4 @@ print('TARGET',target)
 print('FLAGS',flags)
 print('LINK_FLAGS',link_flags)
 print('No host patch, SDK or firmware flash applied.')
+

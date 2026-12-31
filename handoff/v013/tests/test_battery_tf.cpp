@@ -17,6 +17,7 @@ int main(){mkdir(WATCHY_BAT_FILE_MOUNT,0700);char p[128];snprintf(p,sizeof p,"%s
  {FileIO io;assert(FileIO::verified());assert(!io.openFile(1800000000,true));assert(access(p,F_OK)!=0);}
  SD_MMC.card=true;SD_MMC.bytes=999999;{FileIO io;assert(!io.openFile(1800000000,true));assert(access(p,F_OK)!=0);}
  SD_MMC.bytes=1000000;
+ {FileIO io;assert(!io.openFile(1800000000,true,FileKind::Test,false,1000000));}
  // Preallocation removal with unchanged card metadata; incomplete new file is never reused.
  failWrite=4;shortWrite=true;{FileIO io;assert(!io.openFile(1800000000,true));assert(io.present());}failWrite=-1;shortWrite=false;{FileIO io;assert(!io.openFile(1800000000,true));assert(!io.openFile(1800000000,false));}unlink(p);
  failSync=0;{FileIO io;assert(!io.openFile(1800000000,true));}failSync=-1;unlink(p);
@@ -27,3 +28,4 @@ int main(){mkdir(WATCHY_BAT_FILE_MOUNT,0700);char p[128];snprintf(p,sizeof p,"%s
  {FileIO io;assert(io.openFile(1800000000,true));Log<FileIO> l(io);assert(l.scan()==Scan::Blank);assert(l.append(Kind::Begin,&value,4));failSync=0;assert(!l.append(Kind::Sample,&value,4));assert(io.present());failSync=-1;}
  {FileIO io;assert(io.openFile(1800000000,false));Log<FileIO> l(io);assert(l.scan()==Scan::Torn&&l.count()==1);}unlink(p);rmdir(WATCHY_BAT_FILE_MOUNT);
  puts("PASS cached card metadata remains valid: preallocation short write/fsync, read failure, append short write/fsync, exclusive creation, wrong Begin and valid-prefix recovery");}
+

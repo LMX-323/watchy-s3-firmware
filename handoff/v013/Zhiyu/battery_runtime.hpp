@@ -86,7 +86,7 @@ class Runtime {
   }
   // Independent, explicitly authorized logger. Absolute mV and raw codes
   // are separate batches, not paired instantaneous readings. No cache/UI change.
-  template<class Clear> bool logRead(Clear clear,batlog::Sample& out){
+  template<class Clear> bool logRead(Clear clear,batlog::Sample& out,bool retainUnknownCharge=false){
     if(!active_||!clear())return false;
     int level=-1;Quality q;
     if(!acquire(level,q,clear)||!clear())return false;
@@ -102,7 +102,7 @@ class Runtime {
     const bool rawValid=raw.high<=4095;const bool rail=rawValid&&(raw.high>=4090||raw.low<=5);
     out={uint16_t(q.low),uint16_t(q.median),uint16_t(q.high),uint16_t(raw.low),uint16_t(raw.median),uint16_t(raw.high),int8_t(level==0||level==1?level:-1),uint8_t((q.good?batlog::MvValid:0)|(rawValid?batlog::RawValid:0)|(rail?batlog::RailSuspect:0)|(o.chargeKnown?batlog::ChargeKnown:0)|(o.charging?batlog::Charging:0)|(o.known&&o.calibrated&&rawValid&&!rail?batlog::Calibrated:0)),uint16_t(o.known&&o.calibrated&&rawValid&&!rail?o.cellMv:0)};
     // A known polarity with unstable status cannot prove noncharging.
-    if((c.chargeActive==0||c.chargeActive==1)&&!o.chargeKnown)return false;
+    if(!retainUnknownCharge&&(c.chargeActive==0||c.chargeActive==1)&&!o.chargeKnown)return false;
     return true;
   }
   // The caller supplies a live guard, not a one-time bool snapshot. Fail
@@ -126,3 +126,4 @@ class Runtime {
   }
 };
 }}
+

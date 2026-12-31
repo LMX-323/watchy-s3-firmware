@@ -1,0 +1,21 @@
+#pragma once
+#include "battery_log.hpp"
+#include "battery_persist.hpp"
+namespace lab { namespace battrend {
+constexpr uint32_t Duration=900,DetachDeadline=120;
+inline bool interval(unsigned m){return m==1||m==5||m==10||m==15;}
+inline unsigned capacity(unsigned m){return interval(m)?Duration/(m*60)+1:0;}
+struct Session {uint32_t epoch,last,nonce,nonce2,minutes,rows,budget,wakeWall,seq,checksum;};
+inline uint32_t seal(const Session&s){uint32_t h=0x54524e44u;for(uint32_t v:{s.epoch,s.last,s.nonce,s.nonce2,s.minutes,s.rows,s.budget,s.wakeWall,s.seq})h=battery::mix(h,v);return h;}
+inline bool valid(const Session&s){return battery::validEpoch(s.epoch)&&s.last>=s.epoch&&interval(s.minutes)&&s.rows<=capacity(s.minutes)&&s.budget<=Duration+60&&s.checksum==seal(s);}
+inline bool recover(Session&s,bool trusted,uint32_t seq,uint32_t wall){if(!trusted||!valid(s)||!seq||seq!=s.seq||wall<s.wakeWall||wall-s.wakeWall>90||s.budget>Duration)return false;s.budget+=60;s.checksum=seal(s);return true;}
+inline bool clockOK(uint32_t wall,uint32_t anchor,uint32_t elapsed){if(wall<anchor)return false;const uint32_t d=wall-anchor;return d>elapsed?d-elapsed<=5:elapsed-d<=5;}
+inline bool expired(const Session&s,uint32_t wall,uint32_t awake){return !valid(s)||wall<s.epoch||wall<s.last||wall-s.epoch>=Duration||awake>=Duration||s.budget>=Duration-awake||(!s.rows&&(wall-s.epoch>=DetachDeadline||s.budget+awake>=DetachDeadline));}
+inline bool due(const Session&s,uint32_t wall){return s.rows<capacity(s.minutes)&&(!s.rows||(wall>=s.last&&wall-s.last>=s.minutes*60));}
+inline void meta(uint8_t*p,const Session&s){batpersist::put(p,s.epoch);batpersist::put(p+4,s.minutes);batpersist::put(p+8,Duration);batpersist::put(p+12,capacity(s.minutes));batpersist::put(p+16,s.nonce);batpersist::put(p+20,s.nonce2);}
+inline void put16(uint8_t*p,uint16_t v){p[0]=uint8_t(v);p[1]=uint8_t(v>>8);}
+inline unsigned quality(const batlog::Sample&s){if(s.rawMax>=4090&&s.rawMax<=4095)return 1;if(s.rawMin<=5&&(s.flags&batlog::RawValid))return 2;if(!(s.flags&batlog::RawValid))return 3;if(!(s.flags&batlog::MvValid)){if(s.mvMax>battery::AdcMaxMv)return 4;if(s.mvMin<battery::AdcMinMv)return 6;if(s.mvMax-s.mvMin>battery::MaxSpreadMv)return 7;return 8;}if(s.charge<0)return 5;return 0;}
+inline void row(uint8_t*p,const Session&s,uint32_t epoch,const batlog::Sample&a,uint32_t awake,uint32_t deep,uint16_t owner,bool usb){
+ memset(p,0,40);batpersist::put(p,epoch);batpersist::put(p+4,epoch-s.epoch);put16(p+8,uint16_t(s.rows+1));put16(p+10,a.rawMin);put16(p+12,a.rawMedian);put16(p+14,a.rawMax);put16(p+16,a.mvMin);put16(p+18,a.mvMedian);put16(p+20,a.mvMax);p[22]=a.flags;p[23]=uint8_t(a.charge);put16(p+24,(a.flags&batlog::Calibrated)&&!(a.flags&batlog::RailSuspect)?a.cellMv:0);batpersist::put(p+26,awake);batpersist::put(p+30,deep);put16(p+34,owner);p[36]=usb;p[37]=quality(a);
+}
+}}
