@@ -47,7 +47,7 @@ inline SettingsRows settingsRows(SettingsPage page,const SettingsData& d){
   r.add("唤醒",!strcmp(d.wake,"timer")?"定时":!strcmp(d.wake,"keys")?"按键":"重启");
   r.add("保持清醒",d.held?"已开启":"60s",I::Hold);break;
  case SettingsPage::Display:
-  r.add("表盘",d.pref.round?"圆体":"原版",I::FaceToggle);
+  r.add("表盘",d.pref.round?"圆体":d.pref.original?"Watchy":"MiteOS",I::FaceToggle);
   r.add("灰阶",!d.pref.gray?"关闭":d.pref.round?"开启":"暂停",I::GrayToggle);
   r.add("局刷",!d.pref.partial?"关闭":d.pref.grayActive()?"暂停":"开启",I::PartialToggle);
   r.add("灰阶 局刷","实验");break;

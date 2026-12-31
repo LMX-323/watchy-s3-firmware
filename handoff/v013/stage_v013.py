@@ -140,6 +140,10 @@ if args.face=='integrated' and all((args.ble_runtime,args.wifi_runtime,args.step
     from fault_ui.stage_fault_ui import install as install_fault_ui
     install_fault_ui(args.work)
 
+if args.face=='integrated':
+    from face_original.stage_original import install as install_original, patch_entry as patch_original_entry
+    install_original(args.work/'dep_src'); patch_original_entry(target/'Zhiyu.ino')
+
 link_flags=(args.work/'wifi_link_flags.txt').read_text(encoding='utf-8') if args.wifi_runtime else '-Wl,--wrap=nvs_flash_init'
 (args.work/'link_flags.txt').write_text(link_flags,encoding='utf-8')
 (args.work/'include_flags.txt').write_text(flags,encoding='utf-8')
