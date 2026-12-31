@@ -101,7 +101,7 @@ uint32_t submittedBleToken=0,visibleBleToken=0;
       ;''')
     # Relax the ordinary active loop only on an authenticated idle ANCS link,
     # never during USB, display work, key handling in menus or sensor tasks.
-    edit('  delay(5); // while awake; actual timer/EXT1 wakes are handled by SleepRuntime', '''  if(bleOwner.idlePoll()&&enabled&&!renderFault&&!panel.fault()&&!panel.busy()&&!dirty&&!pendingPartial&&
+    edit('  delay(5); // while awake; actual timer/EXT1 wakes are handled by SleepRuntime', '''  if(!sleep.keysAwaiting()&&bleOwner.idlePoll()&&enabled&&!renderFault&&!panel.fault()&&!panel.busy()&&!dirty&&!pendingPartial&&
       nav.state().page==mite::Page::Home&&!patternMode&&!holdActive()&&!sleep.usbConnected()
 #ifdef WATCHY_STEPS_RUNTIME
       // Feature overlays introduce their globals before the tick definition.

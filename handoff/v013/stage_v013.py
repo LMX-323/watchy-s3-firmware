@@ -125,6 +125,10 @@ if args.health_runtime:
         from health.stage_health import patch_capture_offline
         patch_capture_offline(target/'Zhiyu.ino')
 
+if args.face=='integrated' and all((args.ble_runtime,args.wifi_runtime,args.steps_runtime,args.health_runtime,args.weather_runtime)):
+    from fault_ui.stage_fault_ui import install as install_fault_ui
+    install_fault_ui(args.work)
+
 link_flags=(args.work/'wifi_link_flags.txt').read_text(encoding='utf-8') if args.wifi_runtime else '-Wl,--wrap=nvs_flash_init'
 (args.work/'link_flags.txt').write_text(link_flags,encoding='utf-8')
 (args.work/'include_flags.txt').write_text(flags,encoding='utf-8')

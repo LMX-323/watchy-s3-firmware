@@ -80,8 +80,8 @@ public:
 
 struct BleView {
   bool enabled=false,ready=false,challenge=false,trusted=false,fault=false;
-  uint32_t token=0,number=0,serial=0,previewGeneration=0;
-  uint8_t phase=0,count=0;bool overflow=false;
+  uint32_t token=0,number=0,serial=0,previewGeneration=0,linkGeneration=0;
+  uint8_t phase=0,count=0,reconnectAttempts=0,reconnectReason=0;bool overflow=false;
   watchy::Notification notes[watchy::NotificationCapacity]{};
 };
 #ifdef WATCHY_SHORTCUT_SYNC
@@ -111,6 +111,7 @@ class BleRuntime {
   static inline BleStopLatch stopRequest{}; // out-of-band, cannot be dropped by a full command queue
   static inline std::atomic<uint32_t> previewRequest{1}; // user permits local preview by default, only after authentication
   static inline bool hostReady=false;
+  static inline BleLinkEpoch notificationLink{};
   static inline BleReconnect reconnect{};
   static inline uint32_t lastBoxSerial=0;
   static inline bool havePublished=false;
@@ -137,9 +138,20 @@ class BleRuntime {
   static void clearText(BleView& v){for(auto& n:v.notes)memset(n.text,0,sizeof n.text);}
   static void clearStateText(watchy::State& state){for(auto& n:state.notifications)memset(n.text,0,sizeof n.text);}
   void invalidatePreview(){previewRequest.fetch_add(2u);clearText(view_);}
+  static bool linkReady(){return pairing&&!hostLost.load()&&hostWanted&&!stopRequest.pending()&&pairing->notifications()!=nullptr;}
+  static void previewGate(){
+    const uint32_t requestedPreview=previewRequest.load();
+    const bool ready=linkReady();
+    notificationLink.observe(ready);
+    if(requestedPreview!=appliedPreview||hostReady!=ready){
+      pairing->setPreview(false);
+      appliedPreview=requestedPreview;hostReady=ready;
+      if(ready&&(requestedPreview&1u))pairing->setPreview(true);
+    }
+  }
   static uint8_t phase(PairingState s){return static_cast<uint8_t>(s);}
   static void publish(){
-    const auto* box=(pairing&&!hostLost.load()&&hostWanted&&pairing->notifications())?
+    const auto* box=linkReady()?
       &pairing->notifications()->inbox():nullptr;
     const bool fault=!pairing||hostLost.load();
     const auto p=fault?PairingState::Off:pairing->policy().state();
@@ -150,10 +162,10 @@ class BleRuntime {
     // The host only copies notification payloads when an actual observation
     // changes, replacing the previous 10Hz full-cache queue overwrite.
     if(havePublished&&old.enabled==hostWanted&&old.fault==fault&&old.ready==(box!=nullptr)&&
-       old.phase==phase(p)&&old.trusted==trusted&&old.challenge==ch.visible&&old.token==ch.token&&
-       old.number==ch.number&&old.previewGeneration==appliedPreview&&lastBoxSerial==boxSerial)return;
+       old.phase==phase(p)&&old.reconnectAttempts==reconnect.attempts()&&old.reconnectReason==uint8_t(reconnect.reason())&&old.trusted==trusted&&old.challenge==ch.visible&&old.token==ch.token&&
+       old.number==ch.number&&old.previewGeneration==appliedPreview&&old.linkGeneration==notificationLink.current()&&lastBoxSerial==boxSerial)return;
     auto& v=hostScratch;std::memset(static_cast<void*>(&v),0,sizeof v);v.enabled=hostWanted;v.serial=++serial;v.previewGeneration=appliedPreview;
-    v.fault=fault;v.phase=phase(p);v.trusted=trusted;v.challenge=ch.visible;v.token=ch.token;v.number=ch.number;
+    v.linkGeneration=notificationLink.current();v.reconnectAttempts=reconnect.attempts();v.reconnectReason=uint8_t(reconnect.reason());v.fault=fault;v.phase=phase(p);v.trusted=trusted;v.challenge=ch.visible;v.token=ch.token;v.number=ch.number;
     if(box){
       v.ready=true;v.overflow=box->truncated()&&box->count()>=watchy::NotificationCapacity;
       for(size_t i=0;i<watchy::NotificationCapacity&&i<box->count();++i){watchy_bridge::Note n{};if(!box->get(i,n))continue;
@@ -166,7 +178,7 @@ class BleRuntime {
     lastBoxSerial=boxSerial;havePublished=true;xQueueOverwrite(views,&v);
   }
   static void resetCb(int){
-    hostIdle=false;hostLost=true;sync=false;hostWanted=false;beginPending=false;reconnect.reset();
+    hostIdle=false;hostLost=true;sync=false;hostWanted=false;beginPending=false;reconnect.reset();notificationLink.invalidate();
     // Callback executes on the host task. No GAP calls after reset; scrub
     // transport and volatile security slots while the controller is untrusted.
     if(pairing)pairing->hostReset();
@@ -198,17 +210,12 @@ class BleRuntime {
           case CommandKind::Reject:pairing->answerLocal(c.token,false,true);break;
         }
       }
-      const uint32_t requestedPreview=previewRequest.load();
-      const bool ready=hostWanted&&pairing->notifications()!=nullptr;
-      if(requestedPreview!=appliedPreview||hostReady!=ready){
-        pairing->setPreview(false);
-        appliedPreview=requestedPreview;hostReady=ready;
-        if(ready&&(requestedPreview&1u))pairing->setPreview(true);
-      }
+      previewGate();
 #ifdef WATCHY_SHORTCUT_SYNC
       shortcutGate();
 #endif
       pairing->poll();
+      previewGate(); // catch ANCS failure or Ready reached during this poll
 #ifdef WATCHY_SHORTCUT_SYNC
       shortcutGate();
       if(hostShortcutReady&&(appliedShortcut&lab::ShortcutAllPermissions)&&!stopRequest.pending()&&
@@ -260,9 +267,9 @@ public:
   const BleView& view()const{return view_;}
   bool awakeRequired()const{return started||unsafe;}
   bool requested()const{return wanted;}
-  bool idlePoll()const{return started&&wanted&&!unsafe&&view_.ready&&hostIdle.load();}
+  bool idlePoll()const{return started&&wanted&&!unsafe&&view_.ready&&notificationLink.fresh(view_.linkGeneration)&&hostIdle.load();}
   bool previewPreferred()const{return (previewRequest.load()&1u)!=0;}
-  bool previewEnabled()const{return previewPreferred()&&wanted&&view_.ready&&!unsafe;}
+  bool previewEnabled()const{return previewPreferred()&&wanted&&view_.ready&&notificationLink.fresh(view_.linkGeneration)&&!unsafe;}
   bool setPreview(bool enabled,watchy::State& state){
     const uint32_t old=previewRequest.load();
     previewRequest.store(((old+2u)&~1u)|(enabled?1u:0u));
@@ -273,9 +280,9 @@ public:
   uint8_t shortcutPermissions()const{return uint8_t(shortcutRequest.load()&lab::ShortcutAllPermissions);}
   bool weatherPreferred()const{return (shortcutPermissions()&lab::ShortcutWeatherPermission)!=0;}
   bool privatePreferred()const{return (shortcutPermissions()&lab::ShortcutPrivatePermission)!=0;}
-  bool shortcutReady()const{return shortcutPermissions()&&wanted&&view_.ready&&!unsafe;}
-  bool weatherReady()const{return weatherPreferred()&&wanted&&view_.ready&&!unsafe;}
-  bool privateReady()const{return privatePreferred()&&wanted&&view_.ready&&!unsafe;}
+  bool shortcutReady()const{return shortcutPermissions()&&wanted&&view_.ready&&notificationLink.fresh(view_.linkGeneration)&&!unsafe;}
+  bool weatherReady()const{return weatherPreferred()&&shortcutReady();}
+  bool privateReady()const{return privatePreferred()&&shortcutReady();}
   uint32_t shortcutEpoch()const{return shortcutLink.load();}
   uint32_t shortcutGeneration()const{return shortcutRequest.load();}
   void setShortcutPermission(uint8_t flag,bool enabled){
@@ -309,7 +316,7 @@ public:
     xQueueReset(shortcutFrames);shortcutRequest.fetch_add(4u);shortcutLink.fetch_add(1u);
     appliedShortcut=shortcutRequest.load();hostShortcutReady=false;shortcutScratch={};
 #endif
-    xQueueReset(requests);xQueueReset(views);stopRequest.clear();view_={};hostScratch={};havePublished=false;lastBoxSerial=0;reconnect.reset();invalidatePreview();appliedPreview=previewRequest.load();hostReady=false;hostLost=false;sync=false;quiescent=false;hostIdle=false;
+    xQueueReset(requests);xQueueReset(views);stopRequest.clear();view_={};hostScratch={};havePublished=false;lastBoxSerial=0;reconnect.reset();invalidatePreview();appliedPreview=previewRequest.load();hostReady=false;notificationLink.invalidate();hostLost=false;sync=false;quiescent=false;hostIdle=false;
     // If initialization fails, never assume the controller is stopped; remain awake until reboot.
     if(nimble_port_init()!=ESP_OK){unsafe=true;view_.fault=true;return false;}
     started=true;BleRamStore::clear();pairing=new(memory) NimblePairing();
@@ -344,11 +351,16 @@ public:
       if(xQueueReceive(views,&v,0)==pdTRUE){
       // Only the app task ever accesses the UI State.
       if(!wanted){v.enabled=v.ready=v.challenge=false;v.count=0;memset(v.notes,0,sizeof(v.notes));}
-      if((!v.ready||v.fault)&&view_.ready)invalidatePreview();
+      if(!notificationLink.fresh(v.linkGeneration)){v.ready=v.challenge=v.overflow=false;v.count=0;memset(v.notes,0,sizeof(v.notes));}
+      if((!v.ready||v.fault||v.linkGeneration!=view_.linkGeneration)&&view_.ready)invalidatePreview();
       if(!previewPreferred()||!v.ready||v.previewGeneration!=previewRequest.load())clearText(v);
       changed=view_.enabled!=v.enabled||view_.ready!=v.ready||view_.challenge!=v.challenge||view_.token!=v.token||
-        view_.number!=v.number||view_.phase!=v.phase||view_.count!=v.count||view_.overflow!=v.overflow||view_.fault!=v.fault||
+        view_.number!=v.number||view_.phase!=v.phase||view_.count!=v.count||view_.overflow!=v.overflow||view_.fault!=v.fault||view_.linkGeneration!=v.linkGeneration||
         memcmp(view_.notes,v.notes,sizeof(v.notes));
+      // Report only bounded policy status on the application task, never on the
+      // NimBLE callback task, and never include identities or payloads.
+      if(v.reconnectReason&&v.reconnectReason!=view_.reconnectReason)
+        Serial.printf("BLE automatic stop reason=%u attempts=%u\n",unsigned(v.reconnectReason),unsigned(v.reconnectAttempts));
       view_=v;
       if(!view_.enabled)wanted=false;
       if(view_.fault){wanted=false;unsafe=true;
@@ -373,7 +385,13 @@ public:
         else unsafe=true;
       }else unsafe=true;
     }
-    bool connected=wanted&&view_.ready&&!unsafe;
+    // The queue can still hold an old Ready snapshot while the host is already
+    // disconnected. Never retain old payload/cache when its transport epoch changed.
+    if(view_.ready&&!notificationLink.fresh(view_.linkGeneration)){
+      invalidatePreview();view_.ready=view_.overflow=false;view_.count=0;
+      memset(view_.notes,0,sizeof(view_.notes));changed=true;
+    }
+    bool connected=wanted&&view_.ready&&notificationLink.fresh(view_.linkGeneration)&&!unsafe;
 
     if(state.bleConnected!=connected||state.bleDesired!=wanted||state.notificationCount!=(connected?view_.count:0)||state.notificationOverflow!=(connected&&view_.overflow))changed=true;
     state.bleConnected=connected;state.bleDesired=wanted;state.notificationCount=connected?view_.count:0;state.notificationOverflow=connected&&view_.overflow;

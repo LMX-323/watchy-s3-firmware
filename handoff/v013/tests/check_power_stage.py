@@ -6,7 +6,7 @@ root=Path(sys.argv[1]);s=(root/'Zhiyu/Zhiyu.ino').read_text();flags=(root/'inclu
 assert s.count('sleep.trySleep(panel.readyForSleep(),idle,displayedEpoch,powerBeforeSleep);')==1
 assert 'lab::sleep.begin();\n  lab::restorePower();' in s
 assert 'void tick(){\n  powerObserve();' in s
-assert any('powerObserve();\n'+x in s for x in ('  if(bleOwner.idlePoll()','  delay(panel.fastProfile()&&panel.streaming()','  delay(5);'))
+assert any('powerObserve();\n'+x in s for x in ('  if(!sleep.keysAwaiting()&&bleOwner.idlePoll()','  delay(panel.fastProfile()&&panel.streaming()','  delay(5);'))
 assert 'if(!strcmp(b,"PWR STATUS"))' in s and 'if(!strcmp(b,"PWR RESET"))' in s and 'BAT CAL CHECK' in s
 body=s.split('void powerBeforeSleep(uint32_t seq){',1)[1].split('void powerStatus(){',1)[0]
 for forbidden in ('Serial.', 'Wire.', 'pinMode(', 'digitalWrite(', 'delay(', 'esp_sleep_', 'nvs_'):

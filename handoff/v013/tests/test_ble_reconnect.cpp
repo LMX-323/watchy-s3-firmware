@@ -42,6 +42,41 @@ int main(){
   p.observe(0xfffff000,true,true,true,false);p.observe(0xffffff00,true,true,false,true);
   assert(p.observe(10,true,true,false,true)==A::Wait);
   assert(p.observe(2744,true,true,false,true)==A::Attempt);
+  // The one-slot render queue may omit a Down snapshot: test that stale
+  // Ready frames from a previous transport lifetime cannot be accepted.
+  lab::BleLinkEpoch link;
+  const auto initial=link.current();
+  link.observe(false);assert(link.fresh(initial));
+  link.observe(true);const auto ready1=link.current();assert(!link.fresh(initial));
+  link.observe(true);assert(link.fresh(ready1));
+  link.observe(false);const auto down=link.current();
+  assert(!link.fresh(ready1)&&link.fresh(down));
+  link.observe(true);const auto ready2=link.current();
+  assert(!link.fresh(ready1)&&!link.fresh(down)&&link.fresh(ready2));
+  link.invalidate();assert(!link.fresh(ready2));
+  // Repeated drain/busy intervals must not age the reconnect timer.
+  p.reset();p.observe(0,true,true,true,false);
+  assert(p.observe(100,true,true,false,true)==A::Wait);
+  assert(p.observe(3000,true,true,false,false)==A::Wait);
+  assert(p.observe(20000,true,true,false,true)==A::Wait);
+  assert(p.observe(22999,true,true,false,true)==A::Wait);
+  assert(p.observe(23000,true,true,false,true)==A::Attempt);
+  assert(p.observe(23001,true,true,false,false)==A::Wait);
+  assert(p.observe(24000,true,true,false,true)==A::Wait);
+  assert(p.observe(39000,true,true,false,true)==A::Attempt);
+  assert(p.observe(39001,true,true,false,true)==A::Stop);
+  assert(p.reason()==BleReconnect::Reason::Exhausted);
+  // Trust loss invalidates the exact previous bond permanently for this
+  // host lifetime, even while the controller still has draining work.
+  p.reset();p.observe(0,true,true,true,false);
+  assert(p.observe(100,true,false,false,false)==A::Wait);
+  assert(p.observe(200,true,true,false,true)==A::Stop);
+  assert(p.reason()==BleReconnect::Reason::TrustLost);
+  assert(p.observe(50000,true,true,false,true)==A::Stop&&p.attempts()==0);
+  p.reset();assert(p.observe(0,true,true,false,true)==A::Stop);
+  assert(p.reason()==BleReconnect::Reason::NeverReady);
+  assert(p.observe(1,false,true,false,true)==A::Stop);
+  assert(p.reason()==BleReconnect::Reason::Manual);
   // Exact app classification, no guessing from category, no access to unknown payload.
   wb::Ancs box;wb::Request r{};assert(box.startSession(true));box.setPreview(true);
   auto source=[&](uint8_t event,uint8_t uid){uint8_t b[]={event,0,4,1,uid,0,0,0};return box.notificationSource(b,sizeof b,0);};

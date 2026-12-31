@@ -22,8 +22,8 @@ static void test_keys() {
   assert(k.releasedFor(2780,80));
   // Ordinary single MENU tap survives release before arbitration finishes.
   assert(!k.update(1,2800)); assert(!k.update(1,2840)); assert(!k.update(0,2850));
-  assert(!k.update(0,2890)); assert(!k.update(0,2999)); assert(k.update(0,3000)==1);
-  assert(!k.update(0,3010)); assert(k.releasedFor(3080,80));
+  assert(k.update(0,2890)==1); assert(k.releasedFor(2970,80)); assert(!k.update(0,2999)); assert(!k.update(0,3000));
+  assert(!k.update(0,3010));
   // Complete chord is ignored until all keys release.
   assert(!k.update(3,3100)); assert(!k.update(3,3140));
   assert(!k.update(1,3200)); assert(!k.update(1,3240)); assert(!k.update(1,3500));
@@ -47,6 +47,23 @@ static void test_keys() {
   k.begin(0,0,UINT32_MAX-19); assert(!k.update(0,19)); assert(!k.releasedFor(19,0));
   assert(!k.update(0,20)); assert(k.releasedFor(100,80));
   assert(!k.update(2,101)); assert(!k.update(2,141)); assert(k.update(2,301)==2);
+  // A rapid, independently debounced release lets the next directional
+  // press through instead of canceling the previous Menu candidate.
+  k.begin(0,0,0); assert(!k.update(0,40));
+  assert(!k.update(1,50)); assert(!k.update(1,90)); assert(!k.update(0,100));
+  assert(!k.update(0,139)); assert(k.update(0,140)==1);
+  assert(!k.update(4,150)); assert(k.update(4,190)==4);
+  assert(!k.update(0,200)); assert(!k.update(0,240));
+  assert(!k.update(2,250)); assert(!k.update(2,290)); assert(!k.update(0,300));
+  assert(k.update(0,340)==2);
+  // A second key before stable release remains ambiguous and suppresses both.
+  k.begin(0,0,0); assert(!k.update(0,40)); assert(!k.update(1,50)); assert(!k.update(1,90));
+  assert(!k.update(0,100)); assert(!k.update(2,120)); assert(!k.update(2,160));
+  assert(!k.update(2,350)); assert(!k.update(0,360)); assert(!k.update(0,400));
+  // Raw overlap still suppresses a chord even on the final 40 ms release edge.
+  k.begin(0,0,0); assert(!k.update(0,40)); assert(!k.update(1,50)); assert(!k.update(1,90));
+  assert(!k.update(0,100)); assert(!k.update(3,139)); assert(!k.update(3,179));
+  assert(!k.update(3,1500)); assert(!k.update(0,1510)); assert(!k.update(0,1550));
   assert(wakeKeys(0)==0); assert(wakeKeys(1ULL<<0)==4); assert(wakeKeys(1ULL<<6)==2);
   assert(wakeKeys(1ULL<<7)==1); assert(wakeKeys(kRtcMask)==7); assert(wakeKeys(1ULL<<45)==0);
   assert(wakeKeys(kRtcMask|(1ULL<<45))==0);

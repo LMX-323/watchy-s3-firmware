@@ -141,11 +141,11 @@ constexpr uint32_t kChordWindow=160;
 class KeyDebounce {
   uint8_t raw_=0, stable_=0, pending_=0, candidate_=0;
   uint32_t changed_=0, releasedSince_=0, candidateSince_=0;
-  bool known_=false, armed_=false;
+  bool known_=false, armed_=false, candidateFromWake_=false;
 public:
   void begin(uint8_t raw, uint8_t latchedWake, uint32_t now) {
     raw_=raw&15u; stable_=0; changed_=releasedSince_=candidateSince_=now;
-    known_=false; armed_=false; candidate_=0;
+    known_=false; armed_=false; candidate_=0; candidateFromWake_=false;
     pending_=oneBit(latchedWake) ? latchedWake : 0;
   }
   uint8_t update(uint8_t raw,uint32_t now) {
@@ -153,14 +153,14 @@ public:
     if (raw!=raw_) { raw_=raw; changed_=now; }
     // Chord intent wins immediately even while debouncing the second key.
     if ((raw_&3u)==3u || (candidate_ && (raw_&~candidate_))) {
-      pending_=candidate_=0; armed_=false;
+      pending_=candidate_=0; armed_=false; candidateFromWake_=false;
     }
     if (elapsed(now,changed_)>=kDebounce && (!known_||raw_!=stable_)) {
       known_=true; stable_=raw_;
       if (pending_) {
         const uint8_t event=(stable_==0||stable_==pending_) ? pending_ : 0;
         pending_=0; armed_=false;
-        if (event&3u) { candidate_=event; candidateSince_=now; }
+        if (event&3u) { candidate_=event; candidateSince_=now; candidateFromWake_=true; }
         else if (event) {
           if (!stable_) { armed_=true; releasedSince_=now; }
           return event;
@@ -169,14 +169,19 @@ public:
       else if (armed_) {
         armed_=false;
         if (oneBit(stable_)) {
-          if (stable_&3u) { candidate_=stable_; candidateSince_=now; }
+          if (stable_&3u) { candidate_=stable_; candidateSince_=now; candidateFromWake_=false; }
           else return stable_;
         }
       }
     }
-    if (candidate_ && elapsed(now,candidateSince_)>=kChordWindow) {
+    // A normal single press can finish early only after its physical RELEASE
+    // is independently debounced. It then cannot become a held two-key chord.
+    // Wake-latched presses retain the original full 160ms arbitration.
+    const bool releasedTap=candidate_&&!candidateFromWake_&&!stable_&&!raw_&&
+                           elapsed(now,changed_)>=kDebounce;
+    if (candidate_ && (releasedTap||elapsed(now,candidateSince_)>=kChordWindow)) {
       const uint8_t event=candidate_;
-      candidate_=0;
+      candidate_=0; candidateFromWake_=false;
       if (!raw_ && !stable_) { armed_=true; releasedSince_=now; }
       return event;
     }
@@ -442,6 +447,9 @@ public:
     return true;
   }
   bool restoreHostPreference(bool on) { return hostPreferenceEligible() && epoch()!=0 && setEnabled(on); }
+  // Fast polling only during an observed press, release, or wake arbitration.
+  // This does not alter debounce thresholds, chord policy or deep-sleep gating.
+  bool keysAwaiting() const { return !keys_.releasedFor(millis(),0); }
   bool menuBackChord() const { return (rawLast_&3u)==3u; }
   uint8_t pollKeys() {
     const uint32_t now=millis(); observeUsb(now);

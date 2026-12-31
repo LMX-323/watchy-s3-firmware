@@ -65,7 +65,7 @@ void status(){''')
     edit('void tick(){','void tick(){\n  powerObserve();')
     # Compose after BLE idle-poll and display transport optimization overlays.
     # Observe before their actual common idle delay; never add a delay ourselves.
-    for tail in ('  if(bleOwner.idlePoll()','  delay(panel.fastProfile()&&panel.streaming()','  delay(5); // while awake; actual timer/EXT1 wakes are handled by SleepRuntime'):
+    for tail in ('  if(!sleep.keysAwaiting()&&bleOwner.idlePoll()','  delay(panel.fastProfile()&&panel.streaming()','  delay(5); // while awake; actual timer/EXT1 wakes are handled by SleepRuntime'):
         if tail in s:
             edit(tail,'  powerObserve();\n'+tail)
             break
