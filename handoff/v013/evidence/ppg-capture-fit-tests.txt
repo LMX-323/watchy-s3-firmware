@@ -1,0 +1,22 @@
+Watchy-S3 diagnostic-only PPG capture and private offline fitting tools
+Base: exact PR14 head 3152eed21933bd86bc5129acbbe07a6673afe966, tree 47b042446aabeecd1eb58c411e28fec4b883c755.
+No personal/raw physical waveform, real health measurements, device identifiers or local device logs used or published. All tests synthetic; no actual operation/flash/merge. No deployed quality thresholds altered.
+
+Builds:
+Arduino CLI 1.3.1 / ESP32 core 3.3.5 / esptool 5.1.0, official archives matched package index SHA256.
+MiteOS c133347aef9448abefb2ef005d660e6592de02c3; Adafruit GFX d4720987895bc49bdb38beb9d3e288de8bd59078.
+Original archive 08241ef49f601ea4cc0a2391d6d15619fbad943cd60c886402e15d971401a372; 112-file canonical manifest 2f0cfb91f4a607ce8b14bc5111140759722bd12f4c6d4ac3cff700eca9c6a851.
+FQBN esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,FlashMode=dio
+Generated include_flags.txt used for C/C++, link_flags.txt for final linker. Three successful target builds:
+- Default: program 824907 B; static RAM 54696 B; app 825216 B, SHA256 8d78c6fcc63b5085a48930ea6146f8d6fce4e8c634c30cccb7b284b41e05dc8a.
+- Normal all-five runtime (--ble-runtime --wifi-runtime --steps-runtime --health-runtime --weather-runtime): program 1610327 B; static RAM 101540 B; app 1610640 B, SHA256 57e1604b9f9388afd8ae88659a6dd1a971e1dc4bc9043148afb6746767e16f80.
+- Same five plus --ppg-capture: program 1612563 B; static RAM 122052 B; app 1612864 B, SHA256 5fb5786ec1e645321aa1a2ca8fa9ffaef21cd5f831479cee4648ec9bc93b064d.
+Capture-only +20512 B static RAM, capacity 1024 rows, no PSRAM/RTC. Default and normal-five ELF lack capture command and capture type symbols; diagnostic ELF contains explicit command/capture service. Full and diagnostic: all eight NVS wrap flags and seven wifiNvsLinkGuard references retained. Offline image-info all three ESP32-S3 chip 9, DIO 16MB, valid checksum and validation hash. No binaries committed.
+
+Tests:
+- test_ppg_capture.sh: explicit USB arm/label, unarmed no data, physical/manual only, warm-up and no-contact pairs recorded before rejection, not able to export while recording, valid terminal rows and actual admitted count, detach/clear/expiry, failed-shutdown wipe, background exclusion, truncation/capacity limits. Additional real-owner mock partial split FIFO read retains the four successfully read pairs with incomplete batch flag, no admission, safe shutdown; original motion gate, 8 BMA phase fixtures, timing/FIFO/motion negative and stop barriers pass.
+- test_ppg_capture_tools.py: 4 synthetic groups, export protocol/strict schema/indices, no overwrite, incomplete/malformed/truncated/timing rejection; exact PR10 and PR14 quality replay of uncontaminated fixture; strict guard rejects a synthetic ramp, separate bounded robust offline candidate accepts within specified wider drift limit; no deployment. 36 predetermined policy combinations, no auto-selected threshold. Synthetic intentional pulse-like negative counted as false accept rather than hidden; independent reference denominator and acceptance/MAE reported.
+- check_ppg_capture_stage.py: opt-in macro absent from ordinary builds, actual generated arm path not an acquisition start, verified terminal explicit export, observed detach before input, capture before gates and successful split read handling, no added persistence or wake.
+- Existing test_ppg_runtime.sh (9 runtime + 6 background groups), test_ppg_settling.sh (300 stable comparative fixtures, 4 early recovery, 6 negatives), test_ppg_motion_timing.sh (4000 gate vectors, 8 BMA phases, original scheduling, verified stop) pass.
+- Actual normal full/default checks: combined, PPG wrist, PPG motion, sensor experiments, power, transport, settings, info all pass, iPhone-only weather, sole PROMINENCE step and user/physical start gates retained.
+No actual waveform fitting or wrist accuracy conclusion; independent labeled real captures needed. No calibrated oxygen estimate. See docs/ppg-capture-fit.md.

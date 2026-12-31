@@ -14,7 +14,7 @@ struct CombinedBus{
  uint8_t bma[256]{},max[256]{};
  uint32_t begun=0,consumed=0,lastAccelSlot=0,bmaPhase=0;
  unsigned maxRead=0,fifoReads=0,accelReads=0,writes=0;
- bool noContact=false,noOptical=false,missingAccel=false,badPointer=false,overflow=false,full=false,failStatus=false,failPointer=false,failFifo=false;
+ bool noContact=false,noOptical=false,missingAccel=false,badPointer=false,overflow=false,full=false,failStatus=false,failPointer=false,failFifo=false,failSecondFifo=false;
  uint8_t status=0;int motion=0;
  CombinedBus(){bma[0]=0x12;bma[0x7c]=3;bma[0x7d]=0;bma[0x40]=0xa8;bma[0x41]=2;max[0xff]=0x15;}
  bool begin(){return true;}
@@ -44,7 +44,7 @@ struct CombinedBus{
    return true;
   }
   if(r==7){
-   if(failFifo)return false;
+   if(failFifo||(failSecondFifo&&maxRead==24&&n<24))return false;
    assert(max[9]==3&&n%6==0);++fifoReads;maxRead=std::max(maxRead,unsigned(n));assert(produced()-consumed>=n/6);
    for(size_t i=0;i<n/6;++i){const double t=(consumed++)/50.0,w=std::sin(t*2*3.141592653589793*1.25);
     const uint32_t red=noContact?100:uint32_t(70000+1000*w),ir=noContact?100:uint32_t(90000+2100*w);
@@ -159,4 +159,22 @@ void frameDeferral(){
  puts("PASS one manual warming frame, no new intermediate/background frame and immediate terminal/cancel eligibility");
 }
 }
-int main(){gateEquivalence();cadence();timingCases();strictRejections();frameDeferral();}
+#ifdef WATCHY_PPG_CAPTURE
+void partialFifoCapture(){
+ using namespace lab::ppgcap;
+ Rig x;assert(x.run.capture().arm(Label::Wrist,0,true,true));x.start();x.repeat(4500,5);
+ const auto before=x.run.capture().meta().count;
+ x.bus.failSecondFifo=true;x.at(4600);
+ assert(!x.run.active()&&x.run.failure()==Failure::Driver&&x.run.capture().state()==State::Ready);x.stopped();
+ auto& cap=x.run.capture();assert(cap.meta().count==before+4&&cap.meta().shutdownVerified);
+ assert(cap.beginExport(mockMs,true,true));
+ for(unsigned i=0;i<4;++i){Row r{};assert(cap.row(uint16_t(before+i),r,mockMs,true,true));
+  assert(r.batchIndex==i&&r.batchSize>=5&&!(r.flags&BatchComplete)&&!(r.flags&Admitted));}
+ puts("PASS diagnostic preserves successfully read partial FIFO batch, marks incomplete, no admission; verified stop");
+}
+#endif
+int main(){gateEquivalence();cadence();timingCases();strictRejections();frameDeferral();
+#ifdef WATCHY_PPG_CAPTURE
+ partialFifoCapture();
+#endif
+}

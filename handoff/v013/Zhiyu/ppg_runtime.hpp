@@ -5,6 +5,9 @@
 #include "ui/mite_inspired/mite_ui.hpp"
 #include <cstdint>
 #include <algorithm>
+#ifdef WATCHY_PPG_CAPTURE
+#include "ppg_capture.hpp"
+#endif
 namespace lab {
 struct PpgRetained{uint32_t armed,complement;};
 namespace ppg {
@@ -34,6 +37,9 @@ class PpgRuntime{
   Bus& bus_;Motion& motion_;PpgRetained& retained_;
   ppg::WristWindow window_{};
   ppg::Diagnostics diag_{};
+#ifdef WATCHY_PPG_CAPTURE
+  ppgcap::Capture capture_{};
+#endif
   uint8_t weakStreak_=0;bool gainDone_=false,manual_=false;
   ppg::MotionGate motionGate_{};
   watchy::mite::HealthView v_{};
@@ -82,6 +88,9 @@ class PpgRuntime{
       check(ppg::LedRed,LedCurrent)&&check(ppg::LedIr,LedCurrent);
   }
   void clearWindow(ppg::WindowBreak reason=ppg::WindowBreak::Motion){
+#ifdef WATCHY_PPG_CAPTURE
+    if(reason==ppg::WindowBreak::Motion)capture_.motionBreak();
+#endif
     if(window_.count()){
       inc(diag_.windowResets);
       if(reason==ppg::WindowBreak::Motion)inc(diag_.resetMotion);
@@ -113,6 +122,13 @@ class PpgRuntime{
       v_.phase=reason==ppg::Failure::Cancelled&&done?watchy::mite::HealthPhase::Off:watchy::mite::HealthPhase::Fault;
       v_.signal=watchy::mite::Signal::Poor;
     }
+#ifdef WATCHY_PPG_CAPTURE
+    ppgcap::Meta m{};m.failure=uint8_t(failure_);m.quality=uint8_t(diag_.quality);
+    m.stage=uint8_t(diag_.detail.stage);m.timing=uint8_t(diag_.timing);m.accepted=diag_.accepted;
+    m.longest=diag_.longest;m.resets=diag_.windowResets;m.settlingRestarts=diag_.settleRestarts;
+    m.quiet=diag_.irQuiet;m.bpm=v_.heartRateValid?v_.bpm:0;m.ratio=ratio_;
+    capture_.finish(now,done,m);
+#endif
     pending_={};v_.manualStartAllowed=false;
   }
   static uint32_t unpack(const uint8_t*p){return ((uint32_t(p[0])<<16)|(uint32_t(p[1])<<8)|p[2])&0x3ffffu;}
@@ -121,6 +137,10 @@ public:
   const watchy::mite::HealthView& view()const{return v_;}
   ppg::Failure failure()const{return failure_;}
   const ppg::Diagnostics& diagnostics()const{return diag_;}
+#ifdef WATCHY_PPG_CAPTURE
+  ppgcap::Capture& capture(){return capture_;}
+  void captureService(uint32_t now,bool usb){capture_.service(now,usb);}
+#endif
   uint16_t ratioMilli()const{return ratio_;}
   bool awakeRequired()const{return active_||unsafe_;}
   bool active()const{return active_;}
@@ -142,6 +162,9 @@ public:
     clearResult();clearWindow();diag_={};diag_.adcChoice=adc;diag_.settlingManual=manual;
     diag_.adcConfig=adc==ppg::AdcChoice::Fixed4?AdcHighGain:AdcDefault;
     weakStreak_=0;gainDone_=adc!=ppg::AdcChoice::Auto;manual_=manual;motionGate_.reset();seenMotion_=false;firstPoll_=firstLoop_=true;dropAfterMotion_=warmupFlush_=true;warmFrameSubmitted_=false;
+#ifdef WATCHY_PPG_CAPTURE
+    capture_.begin(now,manual);
+#endif
     motionTouched_=true; // motionStart may partially expose hardware
     if(!motion_.motionStart()){finish(ppg::Failure::Unavailable,now);return false;}
     if(!maxStart()){finish(ppg::Failure::Driver,now);return false;}
@@ -236,10 +259,30 @@ public:
     uint8_t bytes[36]{};
     const uint8_t first=std::min<uint8_t>(n,4);
     if(!read(7,bytes,size_t(first)*6)){timing(ppg::TimingDetail::FifoRead,now,ppg::Failure::Driver);return;}
+#ifdef WATCHY_PPG_CAPTURE
+    uint16_t traceIndex[6]={UINT16_MAX,UINT16_MAX,UINT16_MAX,UINT16_MAX,UINT16_MAX,UINT16_MAX};
+    auto capturePairs=[&](uint8_t from,uint8_t until){
+      if(capture_.state()!=ppgcap::State::Recording)return;
+      for(uint8_t j=from;j<until;++j){
+        const auto r=unpack(bytes+6*j),i=unpack(bytes+6*j+3);
+        const bool contact=r>=MinSample&&r<=MaxSample&&i>=MinSample&&i<=MaxSample;
+        const uint8_t flags=uint8_t((mv?ppgcap::MotionValid:0)|(steady?ppgcap::Steady:0)|
+            (flush?ppgcap::Flush:0)|(warming?ppgcap::Warming:0)|(contact?ppgcap::Contact:0));
+        traceIndex[j]=capture_.add(r,i,now,j,n,diag_.adcConfig,flags);
+      }
+    };
+    capturePairs(0,first); // also retain a successfully acquired partial batch if second read fails
+#endif
     if(n>first){
       inc(diag_.fifoCatchup);
       if(!read(7,bytes+size_t(first)*6,size_t(n-first)*6)){timing(ppg::TimingDetail::FifoRead,now,ppg::Failure::Driver);return;}
+#ifdef WATCHY_PPG_CAPTURE
+      capturePairs(first,n);
+#endif
     }
+#ifdef WATCHY_PPG_CAPTURE
+    for(uint8_t j=0;j<n;++j)capture_.complete(traceIndex[j]);
+#endif
     const uint8_t take=n;
     if(!steady||flush){for(uint8_t j=0;j<take;++j)inc(diag_.discardedMotion);return;}
     if(uint32_t(now-start_)<2000){
@@ -274,6 +317,9 @@ public:
       }
       if(!window_.count()){windowAt_=now;irMotionQuiet_=true;anchorX_=motionX_;anchorY_=motionY_;anchorZ_=motionZ_;}
       if(!window_.add(red,ir)){finish(ppg::Failure::Signal,now);return;}
+#ifdef WATCHY_PPG_CAPTURE
+      capture_.admitted(traceIndex[j],uint16_t(window_.count()),irMotionQuiet_);
+#endif
       inc(diag_.accepted);diag_.longest=std::max<uint16_t>(diag_.longest,uint16_t(window_.count()));
       v_.progressPct=uint8_t(window_.count()*100u/ppg::WristWindow::Samples);
       v_.signal=watchy::mite::Signal::Good;

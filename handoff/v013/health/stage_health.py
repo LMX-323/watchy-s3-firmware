@@ -136,6 +136,12 @@ bool healthConfigure(uint8_t minutes){
   saveHealthSchedule();syncHealth();return true;
 }
 bool beginHealthMeasurement(bool bg){
+#ifdef WATCHY_PPG_CAPTURE
+  healthRuntime.captureService(millis(),sleep.usbConnected());
+  // Never arm a diagnostic run through the ordinary scheduled path or while
+  // an independently authorized background owner remains enabled.
+  if(bg||ppgSchedule.interval()||stepSchedule.enabled()||stepRuntime.awakeRequired())healthRuntime.capture().clear();
+#endif
   // Pause only a scheduled/continuous step owner, never an explicit manual session.
   if(stepRuntime.running()&&stepRuntime.backgroundRunning())stepPauseBackground();
   if(stepRuntime.running()||stepRuntime.unsafe()||!healthAllowed())return false;
@@ -177,6 +183,48 @@ void healthBackgroundTick(uint64_t epoch){
   }
   syncHealth();
 }
+#ifdef WATCHY_PPG_CAPTURE
+void ppgCaptureCommand(const char* b){
+  auto& cap=healthRuntime.capture();const uint32_t now=millis();
+  const bool usb=sleep.usbConnected();cap.service(now,usb);
+  // A clear is always honored; no diagnostic response is written during acquisition.
+  if(!strcmp(b,"PPG CAP CLEAR")){cap.clear();if(!healthRuntime.active())Serial.println("PPGCAP CLEARED");return;}
+  if(healthRuntime.active())return;
+  const bool idle=!healthRuntime.awakeRequired()&&!stepRuntime.awakeRequired();
+  if(!usb||!idle){Serial.println("PPGCAP REJECTED");return;}
+  if(!strncmp(b,"PPG CAP ARM ",12)){
+    const char* word=b+12;ppgcap::Label l=ppgcap::Label::None;
+    if(!strcmp(word,"WRIST"))l=ppgcap::Label::Wrist;
+    else if(!strcmp(word,"FINGERTIP"))l=ppgcap::Label::Fingertip;
+    else if(!strcmp(word,"NO_CONTACT"))l=ppgcap::Label::NoContact;
+    else if(!strcmp(word,"MOTION"))l=ppgcap::Label::Motion;
+    else if(!strcmp(word,"CANCEL"))l=ppgcap::Label::Cancel;
+    if(cap.arm(l,now,usb,idle&&!ppgSchedule.interval()&&!stepSchedule.enabled()&&healthAllowed()))
+      Serial.println("PPGCAP ARMED");
+    else Serial.println("PPGCAP REJECTED");
+    return;
+  }
+  if(!strcmp(b,"PPG CAP STATUS")){Serial.printf("PPGCAP STATE %u\\n",unsigned(cap.state()));return;}
+  if(!strcmp(b,"PPG CAP EXPORT")){
+    if(!cap.beginExport(now,usb,idle)){Serial.println("PPGCAP REJECTED");return;}
+    const auto& m=cap.meta();
+    Serial.printf("PPGCAP META 1,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\\n",
+      unsigned(m.count),unsigned(m.label),unsigned(m.elapsedMs),unsigned(m.accepted),unsigned(m.longest),unsigned(m.resets),
+      unsigned(m.bpm),unsigned(m.ratio),unsigned(m.failure),unsigned(m.quality),unsigned(m.stage),unsigned(m.timing),
+      unsigned(m.settlingRestarts),unsigned(m.quiet),unsigned(m.truncated),unsigned(m.shutdownVerified));return;
+  }
+  if(!strncmp(b,"PPG CAP READ ",13)){
+    const char* word=b+13;
+    if(!*word||strlen(word)>4||strspn(word,"0123456789")!=strlen(word)){Serial.println("PPGCAP REJECTED");return;}
+    const uint16_t index=uint16_t(atoi(word));ppgcap::Row r{};
+    if(!cap.row(index,r,now,usb,idle)){Serial.println("PPGCAP REJECTED");return;}
+    Serial.printf("PPGCAP ROW %u,%lu,%lu,%u,%u,%u,%u,%u,%u,%u\\n",
+      unsigned(index),(unsigned long)r.red,(unsigned long)r.ir,unsigned(r.pollMs),unsigned(r.segment),unsigned(r.position),
+      unsigned(r.batchIndex),unsigned(r.batchSize),unsigned(r.adc),unsigned(r.flags));return;
+  }
+  Serial.println("PPGCAP REJECTED");
+}
+#endif
 void action(uint8_t mask){''')
     edit('  Serial.printf("key dispatch mask=%u\\n",unsigned(mask));','''  healthInteraction=true;healthLastInteraction=millis();stopHealthBackground();
   if(nav.state().page==mite::Page::Health&&(mask==4||mask==8)&&!healthRuntime.awakeRequired()&&
@@ -186,6 +234,14 @@ void action(uint8_t mask){''')
     healthConfigure(next);dirty=true;return;
   }
   Serial.printf("key dispatch mask=%u\\n",unsigned(mask));''')
+    edit('void commandLine(const char* b){','''void commandLine(const char* b){
+#ifdef WATCHY_PPG_CAPTURE
+  if(!strncmp(b,"PPG CAP ",8)){ppgCaptureCommand(b);return;}
+#endif''')
+    edit('  input();','''#ifdef WATCHY_PPG_CAPTURE
+  healthRuntime.captureService(millis(),sleep.usbConnected());
+#endif
+  input();''')
     # Must see already-patched step intents. Append before common intent locked message
     # in a separate if (steps may have intercepted its own intents).
     anchor='  auto a=nav.dispatch(Button(__builtin_ctz(unsigned(mask))),state,peripherals);'

@@ -277,7 +277,51 @@ void settlingCompare(){
  std::printf("PASS settling comparison: %u stable accepted equivalently, %u stable rejected equivalently, %u early transient recoveries, %u persistent/late/invalid negatives rejected; identical background; boundary/dual drift/stop guards\n",stableAccepted,stableRejected,improved,negative);
 }
 #endif
+#ifdef WATCHY_PPG_CAPTURE
+void diagnosticCapture(){
+ using namespace lab::ppgcap;
+ Rig ordinary;assert(ordinary.r.start(0,true,true));ordinary.run(20,13000);
+ assert(ordinary.r.capture().state()==State::Off);
+ Rig x;auto& cap=x.r.capture();
+ assert(!cap.arm(Label::Wrist,0,false,true)&&!cap.arm(Label::Wrist,0,true,false));
+ assert(cap.arm(Label::Wrist,0,true,true)&&x.r.start(0,true,true));
+ x.run(20,2500);assert(cap.state()==State::Recording&&cap.meta().count>100);
+ Row r{};assert(!cap.row(0,r,2500,true,false)&&!cap.beginExport(2500,true,false));
+ x.run(2520,13000);assert(cap.state()==State::Ready&&x.b.off()&&cap.meta().shutdownVerified);
+ assert(cap.meta().bpm&&cap.meta().ratio&&cap.meta().accepted==500&&cap.meta().longest==500);
+ assert(!cap.row(0,r,13000,true,true)&&cap.beginExport(13000,true,true)&&cap.row(0,r,13000,true,true));
+ assert(r.flags&Warming&&r.flags&BatchComplete&&r.position==0);
+ unsigned admitted=0;for(unsigned i=0;i<cap.meta().count;++i){
+   assert(cap.row(uint16_t(i),r,13000,true,true));
+   if(r.flags&Admitted)++admitted;
+ }
+ assert(admitted==500);
+ cap.service(13020,false);assert(cap.state()==State::Off&&cap.meta().count==0&&!cap.row(0,r,13020,true,true));
+ Rig negative;negative.b.contact=false;assert(negative.r.capture().arm(Label::NoContact,0,true,true)&&negative.r.start(0,true,true));
+ negative.run(20,20000);auto& n=negative.r.capture();assert(n.state()==State::Ready&&n.meta().failure==uint8_t(Failure::Timeout)&&n.meta().count>900&&n.meta().accepted==0);
+ assert(n.beginExport(20000,true,true)&&n.row(500,r,20000,true,true)&&!(r.flags&Contact)&&!(r.flags&Admitted));
+ n.clear();assert(n.state()==State::Off&&n.meta().count==0);
+ Rig stop;assert(stop.r.capture().arm(Label::Cancel,0,true,true)&&stop.r.start(0,true,true));stop.run(20,2400);
+ stop.b.failStop=true;stop.r.cancel(2420);assert(stop.r.capture().state()==State::Off&&stop.r.awakeRequired());
+ stop.b.failStop=false;stop.r.cancel(2440);assert(stop.b.off()&&!stop.r.capture().beginExport(2440,true,true));
+ Rig bg;assert(bg.r.capture().arm(Label::Wrist,0,true,true)&&bg.r.start(0,true,false));assert(bg.r.capture().state()==State::Off);bg.r.cancel(20);
+ Rig expire;assert(expire.r.capture().arm(Label::Wrist,0,true,true));
+ expire.r.captureService(60000,true);assert(expire.r.capture().state()==State::Off);
+ Rig detach;assert(detach.r.capture().arm(Label::Wrist,0,true,true)&&detach.r.start(0,true,true));
+ detach.run(20,2100);detach.r.captureService(2120,false);detach.run(2140,13000);
+ assert(detach.b.off()&&detach.r.capture().state()==State::Off);
+ Capture bounded;assert(bounded.arm(Label::Wrist,0,true,true));bounded.begin(0,true);
+ for(unsigned i=0;i<Capture::Capacity;++i)assert(bounded.add(100,200,100,0,1,0x43,0)==i);
+ assert(bounded.add(100,200,100,0,1,0x43,0)==UINT16_MAX&&bounded.meta().truncated);
+ bounded.finish(100,true,Meta{});assert(bounded.beginExport(100,true,true));
+ bounded.service(100+Capture::ExportMs,true);assert(bounded.state()==State::Off&&bounded.meta().count==0);
+ std::cout<<"PPG capture PASS: opt-in, warm/no-contact raw rows, terminal export, no active output, clear/detach/expiration, cancellation and failed shutdown, background exclusion, bounded overflow\n";
+}
+#endif
 int main(){
+#ifdef WATCHY_PPG_CAPTURE
+ diagnosticCapture();
+#endif
 #ifdef PPG_SETTLING_COMPARE
  settlingCompare();
 #endif

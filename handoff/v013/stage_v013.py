@@ -13,9 +13,11 @@ a.add_argument('--face', choices=('stock', 'd', 'integrated'), default='integrat
 a.add_argument('--ble-runtime',action='store_true',help='compile guarded real BLE/ANCS candidate, radio starts OFF')
 a.add_argument('--steps-runtime',action='store_true',help='compile bounded real BMA422 experiment, default OFF')
 a.add_argument('--health-runtime',action='store_true',help='compile bounded real MAX30102 pulse experiment, requires --steps-runtime, default OFF')
+a.add_argument('--ppg-capture',action='store_true',help='engineering-only RAM diagnostic trace; requires health, explicit USB arm and physical start')
 a.add_argument('--weather-runtime',action='store_true',help='compile iPhone-only weather display/cache and ANCS data receiver when BLE is enabled; no WiFi/USB source')
 a.add_argument('--wifi-runtime',action='store_true',help='compile guarded real WiFi candidate, radio starts OFF')
 args=a.parse_args()
+if args.ppg_capture and not args.health_runtime: raise SystemExit('PPG capture requires the explicit health runtime')
 if args.health_runtime and not args.steps_runtime: raise SystemExit('Health runtime requires --steps-runtime for verified shared motion ownership')
 if (args.ble_runtime or args.wifi_runtime or args.steps_runtime or args.weather_runtime) and args.face!='integrated':
     raise SystemExit('Real radio candidates require --face integrated')
@@ -97,6 +99,7 @@ if args.face == 'integrated':
         from health.stage_health import install as install_health, patch_entry as patch_health_entry
         flags+=' '+install_health(args.base,args.work,target)
         patch_health_entry(target/'Zhiyu.ino')
+        if args.ppg_capture: flags+=' -DWATCHY_PPG_CAPTURE=1'
     # Refresh policy must see the final navigation/settings/radio entry.
     from refresh.stage_refresh import patch_entry as patch_refresh_entry
     patch_refresh_entry(target/'Zhiyu.ino')
