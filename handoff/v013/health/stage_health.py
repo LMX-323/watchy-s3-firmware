@@ -332,3 +332,59 @@ def patch_frame_service(path):
     edit('++drawnRevision;submittedEpoch=epoch;',
          'healthRuntime.frameSubmitted();++drawnRevision;submittedEpoch=epoch;')
     path.write_text(text)
+
+
+def patch_capture_offline(path):
+    """Diagnostic-only offline lease overlay; run last, no normal stage change."""
+    text=path.read_text()
+    def edit(a,b):
+        nonlocal text
+        if text.count(a)!=1:raise SystemExit("offline PPG stage drift: "+a[:100])
+        text=text.replace(a,b)
+    edit('  if(!strncmp(b,"PPG CAP ARM ",12)){','''  if(!strcmp(b,"PPG CAP ARM OFFLINE")||!strncmp(b,"PPG CAP ARM OFFLINE ",20)){
+    const char* word=!strcmp(b,"PPG CAP ARM OFFLINE")?"WRIST":b+20;
+    ppgcap::Label l=ppgcap::Label::None;
+    if(!strcmp(word,"WRIST"))l=ppgcap::Label::Wrist;
+    else if(!strcmp(word,"FINGERTIP"))l=ppgcap::Label::Fingertip;
+    else if(!strcmp(word,"NO_CONTACT"))l=ppgcap::Label::NoContact;
+    else if(!strcmp(word,"MOTION"))l=ppgcap::Label::Motion;
+    else if(!strcmp(word,"CANCEL"))l=ppgcap::Label::Cancel;
+    if(cap.armOffline(l,now,usb,idle&&!ppgSchedule.interval()&&!stepSchedule.enabled()&&healthAllowed()))
+      Serial.println("PPGCAP OFFLINE ARMED: unplug then start Health physically within 60s total; replug after terminal screen");
+    else Serial.println("PPGCAP REJECTED");
+    return;
+  }
+  if(!strncmp(b,"PPG CAP ARM ",12)){''')
+    edit('  if(!strncmp(b,"PPG CAP READ ",13)){','''  if(!strcmp(b,"PPG CAP MEXPORT")){
+    if(!cap.beginMotionExport(now,usb,idle)){Serial.println("PPGCAP REJECTED");return;}
+    const auto& m=cap.motionMeta();
+    Serial.printf("PPGCAP MOTMETA 1,%u,%u,%u,%u,%u,%u,%u,%u\\n",
+      unsigned(m.count),unsigned(m.missing),unsigned(m.invalidTime),unsigned(m.duplicate),
+      unsigned(m.nonmonotonic),unsigned(m.gaps),unsigned(m.maxGapMs),unsigned(m.truncated));return;
+  }
+  if(!strncmp(b,"PPG CAP MREAD ",14)){
+    const char* word=b+14;
+    if(!*word||strlen(word)>4||strspn(word,"0123456789")!=strlen(word)){Serial.println("PPGCAP REJECTED");return;}
+    const uint16_t index=uint16_t(atoi(word));ppgcap::MotionRow r{};
+    if(!cap.motionRow(index,r,now,usb,idle)){Serial.println("PPGCAP REJECTED");return;}
+    Serial.printf("PPGCAP MOTROW %u,%d,%d,%d,%u,%u\\n",unsigned(index),int(r.x),int(r.y),int(r.z),unsigned(r.sampleMs),unsigned(r.pollMs));return;
+  }
+  if(!strncmp(b,"PPG CAP READ ",13)){''')
+    edit('  healthRuntime.poll(millis(),healthBackgroundActive?healthBackgroundAllowed():healthAllowed());',
+         '''  healthRuntime.poll(millis(),healthBackgroundActive?healthBackgroundAllowed():healthAllowed());
+  // Confirm the detached state after verified terminal stop, or immediately
+  // clear an early observed reconnection. No extra sensor read or wake.
+  if(healthRuntime.capture().offline())healthRuntime.captureService(millis(),sleep.usbConnected());''')
+    edit('  healthRuntime.captureService(millis(),sleep.usbConnected());\n#endif\n  input();',
+         '''  healthRuntime.captureService(millis(),sleep.usbConnected());
+  if(healthRuntime.capture().offline()&&(ppgSchedule.interval()||stepSchedule.enabled()||stepRuntime.running()))
+    healthRuntime.capture().clear();
+#endif
+  input();''')
+    # The sole automatic deep-sleep path's idle predicate prohibits the bounded
+    # offline lease. Do NOT extend sensor awakeRequired, change user preference,
+    # alter boot/restart, or add a hardware wake source. Explicit RESTART keeps
+    # its original behavior (RAM capture naturally clears on reset).
+    edit('const bool idle=nav.state().page==mite::Page::Home',
+         'const bool idle=!healthRuntime.capture().sleepBlocked()&&nav.state().page==mite::Page::Home')
+    path.write_text(text)

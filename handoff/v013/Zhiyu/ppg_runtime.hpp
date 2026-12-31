@@ -203,6 +203,9 @@ public:
     int16_t x=0,y=0,z=0;uint32_t at=0;
     const bool readMotion=motion_.motionRead(x,y,z,at);
     const bool mv=readMotion&&(uint32_t(now-at)<=60||uint32_t(at-now)<=10)&&uint32_t(at-start_)<=uint32_t(now-start_)+10;
+#ifdef WATCHY_PPG_CAPTURE
+    if(capture_.offline())capture_.addMotion(now,readMotion,mv,at,x,y,z);
+#endif
     if(!readMotion)inc(diag_.motionReadFailure);else if(!mv)inc(diag_.motionAge);
     if(mv&&(!seenMotion_||lastMotion_!=at)){
       inc(diag_.motionSamples);

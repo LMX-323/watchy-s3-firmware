@@ -12,6 +12,8 @@ No diagnostic serial output during active acquisition. Do not poll STATUS, issue
 
 ## Operator/Codex local sequence (only after separate physical-device authorization)
 
+This is the original USB-attached capture workflow. For an explicitly armed, unplugged wrist trial, see [offline capture](ppg-offline-capture.md). The USB mode remains unchanged.
+
 1. Verify backup/rollback, exact diagnostic build, board identity and app-only flashing conditions using existing project procedure; this document does not authorize flashing. Confirm existing LED shutoff and motion restore protections. Do not manipulate battery/radio/optical limits. Keep USB attached throughout (no hub sleep/unplug). Use a comfortable supported wrist or finger position without excess pressure or heat/discomfort; stop if uncomfortable.
 2. In the local USB console ensure `STEP BG OFF` and `HEALTH BG OFF`, then check normal STATUS while idle. Send one label command:
    - `PPG CAP ARM WRIST`, `PPG CAP ARM FINGERTIP`

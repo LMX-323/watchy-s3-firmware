@@ -1,0 +1,10 @@
+Synthetic/cloud verification only. No physical device, personal measurements, logs, or identifiers.
+Base PR15 a223df82e2616966daaf7c5107aba64a1f6837e2
+Tested source 2247a4510ded9c2b93d9c70f7bfc46a61cee0c5b; tree 43db02e53f6ae0178e71f146cf402308598e8b47. Evidence-only file added afterward.
+Arduino CLI 1.3.1, ESP32 core 3.3.5.
+FQBN esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,FlashMode=dio
+Default stage: compiled; program 824907 B; static RAM 54696 B; app image 825216 B; sha256 5bc4017ae63f9c4dc0c7ea20d96c63ee50cca4e07802ab0d9100cad059e05c.
+Full stage --ble-runtime --wifi-runtime --steps-runtime --health-runtime --weather-runtime: compiled; program 1610327 B; RAM 101540 B; app image 1610640 B; sha256 6bdcb802fca36cec8aea0c14c70781ef1c6416a47a514134598f804fec3f043a.
+Diagnostic stage full + --ppg-capture: compiled; program 1614091 B; RAM 127196 B; app image 1614400 B; sha256 6ebed15c820c18b60b9db773ceb00e543cef11dc2858c29a2ccda83e37156f97.
+Ordinary default/full program and static RAM equal PR15; no diagnostic capture symbols. Both full and diagnostic contain seven Wi-Fi NVS guard references.
+Host suites pass: existing PPG9, background6, settling300 stable (216 accepted/84 rejected equivalent), 4 transient recoveries, 6 negative controls, MotionGate 4000 vectors; FIFO/timing/contact/cancel/shutdown; offline arm/start/reconnect/expiry/wrap/unsafe stop and actual unique motion observations, cache excluding, clear; Python capture tooling5; combined staged entry, step, health, power, private BLE, iPhone/weather, settings, USB tests18, no new persistence or wake. Legacy USB-only mode preserved; actual hardware retention, USB detection, and optical accuracy remain unverified.
