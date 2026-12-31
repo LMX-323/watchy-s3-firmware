@@ -4,8 +4,12 @@ import sys
 from pathlib import Path
 root=Path(sys.argv[1]);s=(root/'Zhiyu/Zhiyu.ino').read_text();flags=(root/'include_flags.txt').read_text()
 assert s.count('sleep.trySleep(panel.readyForSleep(),idle,displayedEpoch,powerBeforeSleep);')==1
-assert 'lab::sleep.begin();\n  lab::restorePower();' in s
-assert 'void tick(){\n  powerObserve();' in s
+if 'timing::Runtime timingOwner;' in s:
+    assert 'lab::sleep.begin();\n  lab::restoreTiming();\n  lab::restorePower();' in s
+else: assert 'lab::sleep.begin();\n  lab::restorePower();' in s
+if 'watchy_audio::Lease watchyAudioLease;' in s:
+    assert 'void tick(){\n  recorder.tick(millis(),recorderSafe());recorderSync();\n  powerObserve();' in s
+else: assert 'void tick(){\n  powerObserve();' in s
 assert any('powerObserve();\n'+x in s for x in ('  if(bleOwner.idlePoll()','  delay(panel.fastProfile()&&panel.streaming()','  delay(5);'))
 assert 'if(!strcmp(b,"PWR STATUS"))' in s and 'if(!strcmp(b,"PWR RESET"))' in s and 'BAT CAL CHECK' in s
 body=s.split('void powerBeforeSleep(uint32_t seq){',1)[1].split('void powerStatus(){',1)[0]

@@ -75,3 +75,10 @@ BLE 已认证会话增加有限可信自动重连（初次仍需物理配对、�
 
 ### PR14–17 日用主线联合更新
 本次整合 PR14 佩戴光学稳定窗口与漂移诊断、PR15/16 的显式工程采集/离线拟合工具及 PR17 最终 D 信息界面。默认/正常五运行时构建不包含原始波形采集或离线捕获命令，仅另行明确指定 `--ppg-capture` 的独立工程构建可使用；不能作为日用健康性能或医疗验证。PR12 独立电池测试不纳入本次主线。见 [联合构建和验收说明](docs/main-integration-pr14-17.md)。
+
+### Experimental media and timing candidate
+
+Add --media-apps to the combined --ble-runtime --wifi-runtime --steps-runtime
+--health-runtime --weather-runtime build (see docs/media-timing.md). Without the
+extra flag, normal builds retain prior behavior. Recording, speaker and vibration
+hardware remain locked pending independent device acceptance.
