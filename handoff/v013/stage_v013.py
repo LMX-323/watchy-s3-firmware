@@ -16,7 +16,10 @@ a.add_argument('--health-runtime',action='store_true',help='compile bounded real
 a.add_argument('--ppg-capture',action='store_true',help='engineering-only RAM diagnostic trace; requires health, explicit USB arm and physical start')
 a.add_argument('--weather-runtime',action='store_true',help='compile iPhone-only weather display/cache and ANCS data receiver when BLE is enabled; no WiFi/USB source')
 a.add_argument('--wifi-runtime',action='store_true',help='compile guarded real WiFi candidate, radio starts OFF')
+a.add_argument('--media-apps',action='store_true',help='candidate timer/alarm/media UI; physical audio stays hardware-locked by default; requires all daily runtimes')
 args=a.parse_args()
+if args.media_apps and (args.face!='integrated' or not all((args.ble_runtime,args.wifi_runtime,args.steps_runtime,args.health_runtime,args.weather_runtime))): raise SystemExit('media apps require integrated daily runtimes')
+
 if args.ppg_capture and not args.health_runtime: raise SystemExit('PPG capture requires the explicit health runtime')
 if args.health_runtime and not args.steps_runtime: raise SystemExit('Health runtime requires --steps-runtime for verified shared motion ownership')
 if (args.ble_runtime or args.wifi_runtime or args.steps_runtime or args.weather_runtime) and args.face!='integrated':
@@ -124,6 +127,14 @@ if args.health_runtime:
     if args.ppg_capture:
         from health.stage_health import patch_capture_offline
         patch_capture_offline(target/'Zhiyu.ino')
+
+if args.media_apps:
+    from timing.stage_timing import install as install_timing, patch_entry as patch_timing_entry
+    install_timing(target); patch_timing_entry(target/'Zhiyu.ino')
+    from audio_record.stage_audio_record import install as install_recording
+    install_recording(args.work)
+    from music.stage_music import install as install_music, patch_entry as patch_music_entry
+    flags+=install_music(target); patch_music_entry(target/'Zhiyu.ino')
 
 if args.face=='integrated' and all((args.ble_runtime,args.wifi_runtime,args.steps_runtime,args.health_runtime,args.weather_runtime)):
     from fault_ui.stage_fault_ui import install as install_fault_ui

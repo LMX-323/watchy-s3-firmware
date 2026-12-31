@@ -16,8 +16,12 @@ assert once('stepRuntime.tick(epoch,millis());stepSync(epoch);')<once('healthBac
 assert once('(void)sleep.batteryUsbClear(); // observe RX before input drains available bytes')<once('  input();')
 assert 'if(stepRuntime.running()&&stepRuntime.backgroundRunning())stepPauseBackground();' in s
 assert 'if(stepRuntime.running()||stepRuntime.unsafe()||!healthAllowed())return false;' in s
-assert 'bool stepSafe(){return !weatherBusy()&&!healthRuntime.awakeRequired()' in s
-assert 'bool healthAllowed(){\n  return !weatherBusy()' in s
+if 'watchy_audio::Lease watchyAudioLease;' in s:
+    assert 'bool stepSafe(){return watchyAudioLease.owner()==watchy_audio::Owner::None&&!weatherBusy()&&!healthRuntime.awakeRequired()' in s
+    assert 'bool healthAllowed(){\n  return watchyAudioLease.owner()==watchy_audio::Owner::None&&!weatherBusy()' in s
+else:
+    assert 'bool stepSafe(){return !weatherBusy()&&!healthRuntime.awakeRequired()' in s
+    assert 'bool healthAllowed(){\n  return !weatherBusy()' in s
 assert 'RESTART rejected: weather owner active' in s
 assert 'stepRuntime.awakeRequired()||!panel.prepareSleep()' in s
 assert '!weatherBusy()&&!healthRuntime.awakeRequired()&&!stepRuntime.awakeRequired()' in s
