@@ -38,7 +38,7 @@ inline void infoMore(const char* label){
 }
 inline void infoUpdated(uint64_t stamp,int32_t offset){
  char t[32],b[32];infoTime(stamp,offset,t,false);
- if(t[0]){std::snprintf(b,sizeof b,"%s更新",t);watchy::mite_zh::infoNativeLine(b,sizeof b,60,140,191,watchy::mite_zh::InfoFace::OpticalSmall,watchy::mite_zh::InfoAlign::Center);}
+ if(t[0]){std::snprintf(b,sizeof b,"%s更新",t);watchy::mite_zh::infoNativeLine(b,sizeof b,60,140,191,watchy::mite_zh::InfoFace::FooterSmall,watchy::mite_zh::InfoAlign::Center);}
 }
 inline void infoFormat(char* b,size_t n,int v,const char* unit){
  if(v%10==0)std::snprintf(b,n,"%d%s",v/10,unit);else infoDeci(b,n,v,unit);
