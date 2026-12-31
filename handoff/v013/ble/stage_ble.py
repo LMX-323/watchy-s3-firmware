@@ -3,7 +3,7 @@ Call after stage_v013 has copied selected sources; no environment/flash writes.
 """
 from pathlib import Path
 import shutil
-def install(base,work,target):
+def install(base,work,target,shortcuts=False):
     bridge=base/'bridge'
     # Retain original archive, copy dependencies into temporary sketch/src.
     for d in [bridge/'ancs_pairing',bridge/'ancs_transport',bridge]:
@@ -16,8 +16,11 @@ def install(base,work,target):
     h.write_text(t.replace(a,'    bool safeToStop() const {return !advOwned_&&!ancs_.draining()&&policy_.connection()==noConnection;}\n'+a))
     from ble.stage_privacy import patch_transport
     patch_transport(target/'src')
+    if shortcuts:
+        from weather.stage_shortcuts import patch_transport as patch_shortcut_transport
+        patch_shortcut_transport(target/'src')
     # Includes visible to the sketch .ino. Arduino also adds src for .cpp files.
-    return '-I'+str(target/'src')+' -DWATCHY_BLE_RUNTIME=1'
+    return '-I'+str(target/'src')+' -DWATCHY_BLE_RUNTIME=1'+(' -I'+str(target)+' -DWATCHY_SHORTCUT_SYNC=1' if shortcuts else '')
 
 def patch_entry(path):
     text=path.read_text()

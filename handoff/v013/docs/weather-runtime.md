@@ -1,5 +1,7 @@
 # Watchy-S3 天气：USB / Wi-Fi 候选
 
+> **当前PR11第二版说明：** 本文记录旧版 Wi-Fi/USB 天气流程，不再执行其中天气注入/HTTP任务验证；旧来源已退役。当前天气验收请参照 [shortcut-sync.md](shortcut-sync.md)，其他无关验收项继续有效。
+
 ## 与 Watch206 对齐
 
 参考用户的 Watch206 main commit `3bf28066b657bb7ec96ed2e25b497aaf6966ed37`:

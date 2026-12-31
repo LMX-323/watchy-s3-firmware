@@ -20,20 +20,19 @@ def patch_entry(path: Path):
         nonlocal s
         if s.count(a)!=1:raise SystemExit('weather entry drift: '+a[:90])
         s=s.replace(a,b)
-    edit('#include "battery_runtime.hpp"','#include "battery_runtime.hpp"\n#include "weather_cache.hpp"\n#include "weather_runtime.hpp"')
+    edit('#include "battery_runtime.hpp"','#include "battery_runtime.hpp"\n#include "weather_cache.hpp"')
     edit('SleepRuntime sleep;','''SleepRuntime sleep;
 RTC_NOINIT_ATTR WeatherJournal rtcWeather;
 WeatherCache weatherCache;
-#ifdef WATCHY_WIFI_RUNTIME
-WeatherRuntime weatherRuntime;
+#ifdef WATCHY_SHORTCUT_SYNC
+ShortcutStore shortcutStore;
+RTC_NOINIT_ATTR WeatherConsentJournal rtcWeatherConsent;
+bool restoredWeatherAllowed=true;
+void saveWeatherConsent(bool on){const auto j=encodeWeatherConsent(on);rtcWeatherConsent.magic=0;rtcWeatherConsent.flags=j.flags;rtcWeatherConsent.complement=j.complement;rtcWeatherConsent.magic=j.magic;}
+uint32_t shortcutUiEpoch=0,shortcutUiGeneration=0;bool shortcutUiReady=false,shortcutUiWeatherReady=false,shortcutUiPrivateReady=false;
 #endif
-bool weatherBusy(){
-#ifdef WATCHY_WIFI_RUNTIME
- return weatherRuntime.busy();
-#else
- return false;
-#endif
-}
+// Kept only for historical power/status ABI; there is no HTTP owner.
+constexpr bool weatherBusy(){return false;}
 void saveWeather(){
  const auto &j=weatherCache.journal();rtcWeather.magic=0;rtcWeather.stamp=j.stamp;
  rtcWeather.sky=j.sky;rtcWeather.celsius=j.celsius;rtcWeather.crc=j.crc;rtcWeather.magic=j.magic;
@@ -42,49 +41,57 @@ void restoreWeather(){
  const auto reset=esp_reset_reason();
  const bool retained=(reset==ESP_RST_DEEPSLEEP&&sleep.restored())||
  ((reset==ESP_RST_SW||reset==ESP_RST_INT_WDT||reset==ESP_RST_TASK_WDT||reset==ESP_RST_WDT)&&sleep.timeValid());
- weatherCache.restore(rtcWeather,retained&&sleep.timeValid(),sleep.epoch());saveWeather();
+ const bool trusted=retained&&sleep.timeValid();
+ weatherCache.restore(rtcWeather,trusted,sleep.epoch());
+#ifdef WATCHY_SHORTCUT_SYNC
+ restoredWeatherAllowed=decodeWeatherConsent(rtcWeatherConsent,trusted);
+ saveWeatherConsent(restoredWeatherAllowed);if(!restoredWeatherAllowed)weatherCache.clear();
+#endif
+ saveWeather();
 }''')
     edit('void commandLine(const char* b){','''void commandLine(const char* b){
   if(!strncmp(b,"WEATHER ",8)){
-    uint64_t stamp=0;WeatherReading r{};
-    if(!sleep.usbConnected()||!sleep.timeValid()||!weatherUsb(b,stamp,r)||!weatherCache.put(stamp,sleep.epoch(),r)){
-      Serial.println("WEATHER REJECTED");return;
-    }
-#ifdef WATCHY_WIFI_RUNTIME
-    weatherRuntime.supersede();
-#endif
-    saveWeather();Serial.println("WEATHER OK");return;
+    Serial.println("WEATHER REJECTED: iPhone ANCS source only");return;
   }''')
     edit('  sleep.status();','''  sleep.status();
-  {const auto w=weatherCache.get(sleep.epoch());Serial.printf("weather_known=%u weather_sky=%u weather_celsius=%d weather_busy=%u\\n",unsigned(w.sky!=0),unsigned(w.sky),int(w.celsius),unsigned(weatherBusy()));}''')
+  {const auto w=weatherCache.get(sleep.epoch());Serial.printf("weather_known=%u weather_sky=%u weather_celsius=%d weather_busy=%u\\n",unsigned(weatherCache.valid(sleep.epoch())),unsigned(w.sky),int(w.celsius),unsigned(weatherBusy()));}''')
     # At most the existing minute/Home redraw; no update ever starts a display transaction.
     edit('  state.nowEpochSeconds=epoch;','''  state.nowEpochSeconds=epoch;
   if(weatherCache.journal().magic&&!weatherCache.valid(epoch)){weatherCache.invalidate(epoch);saveWeather();}
-#ifdef WATCHY_WIFI_RUNTIME
-  if(weatherRuntime.tick(wifiOwner.connected(),sleep.timeValid()&&enabled&&!renderFault&&!panel.fault()&&!patternMode
-#ifdef WATCHY_BLE_RUNTIME
-   &&!bleOwner.awakeRequired()
-#endif
-#ifdef WATCHY_STEPS_RUNTIME
-   &&!stepRuntime.awakeRequired()
-#endif
-#ifdef WATCHY_HEALTH_RUNTIME
-   &&!healthRuntime.awakeRequired()
-#endif
-   ,epoch,weatherCache))saveWeather();
+''')
+    # BLE owner has resolved trust, pending generation and disconnect before
+    # consuming any shortcut payload. No dirty/forceFull or timer here.
+    if '  if(bleOwner.tick(state)){dirty=true;nav.reconcile(state,peripherals);}' in s:
+        edit('  if(bleOwner.tick(state)){dirty=true;nav.reconcile(state,peripherals);}', '''  if(bleOwner.tick(state)){dirty=true;nav.reconcile(state,peripherals);}
+#ifdef WATCHY_SHORTCUT_SYNC
+  const auto link=bleOwner.shortcutEpoch();
+  const auto generation=bleOwner.shortcutGeneration();
+  const bool shortcutReady=bleOwner.shortcutReady();
+  if(link!=shortcutUiEpoch){shortcutStore.clear();shortcutUiEpoch=link;}
+  const bool weatherReady=bleOwner.weatherReady(),privateReady=bleOwner.privateReady();
+  if(shortcutUiWeatherReady&&!weatherReady)shortcutStore.clearWeather();
+  if(shortcutUiPrivateReady&&!privateReady)shortcutStore.clearPrivate();
+  shortcutUiWeatherReady=weatherReady;shortcutUiPrivateReady=privateReady;
+  shortcutUiGeneration=generation;shortcutUiReady=shortcutReady;
+  if(sleep.timeValid()&&bleOwner.shortcutPending()){
+    lab::ShortcutPacket weatherPacket;
+    if(bleOwner.takeShortcut(weatherPacket)&&shortcutStore.put(weatherPacket,epoch,weatherCache)&&
+       weatherPacket.kind==ShortcutKind::Weather)saveWeather();
+  }
 #endif''')
     # Insert observation in both optional variants, plus default non-radio render.
     marker='        mite_stockface::Observations obs{};'
     if marker in s:
-        s=s.replace(marker,marker+'\n        {const auto w=weatherCache.get(epoch);obs.weatherSky=w.sky;obs.weatherC=w.celsius;}')
+        s=s.replace(marker,marker+'\n        {const auto w=weatherCache.get(epoch);obs.weatherSky=weatherCache.valid(epoch)?(w.sky?w.sky:4):0;obs.weatherC=w.celsius;\n        }')
     old='      else r=mite_zh::render(state,false,peripherals,nav,frame,mite2::Gate::Interactive,options);'
     if old in s:
         edit(old,'''      else {
         mite_stockface::Observations obs{};
-        {const auto w=weatherCache.get(epoch);obs.weatherSky=w.sky;obs.weatherC=w.celsius;}
+        {const auto w=weatherCache.get(epoch);obs.weatherSky=weatherCache.valid(epoch)?(w.sky?w.sky:4):0;obs.weatherC=w.celsius;
+        }
         r=mite_zh::render(state,false,peripherals,nav,frame,mite2::Gate::Interactive,options,mite_zh::PairingObservation::Unknown,obs);
       }''')
-    edit('  lab::restoreBattery();','  lab::restoreBattery();\n  lab::restoreWeather();')
+    edit('  lab::restoreBattery();','  lab::restoreBattery();\n  lab::restoreWeather();\n#ifdef WATCHY_SHORTCUT_SYNC\n  lab::bleOwner.setWeather(lab::restoredWeatherAllowed);\n#endif')
     edit('const bool idle=nav.state().page==mite::Page::Home&&!patternMode&&!holdActive()', 'const bool idle=nav.state().page==mite::Page::Home&&!patternMode&&!holdActive()&&!weatherBusy()')
     # Avoid overlapping BLE and re-provision while a canceled HTTP worker unwinds.
     if ')bleOwner.start();' in s:edit(')bleOwner.start();', '&&!weatherBusy())bleOwner.start();')
@@ -92,7 +99,7 @@ void restoreWeather(){
     if 'bool healthAllowed(){' in s:edit('bool healthAllowed(){\n  return enabled','bool healthAllowed(){\n  return !weatherBusy()&&enabled')
     if 'bool stepSafe(){return ' in s:edit('bool stepSafe(){return ','bool stepSafe(){return !weatherBusy()&&')
     if 'bool batteryIdle(){\n  return ' in s:edit('bool batteryIdle(){\n  return ','bool batteryIdle(){\n  return !weatherBusy()&&')
-    # RESTART is a deliberate shutdown and must not interrupt active TLS.
+    # Keep compatibility guard for status ABI; the obsolete TLS worker is not built.
     old='else if(!strcmp(b,"RESTART")){'
-    edit(old,old+'\n    if(weatherBusy()){Serial.println("RESTART rejected: weather worker active");return;}')
+    edit(old,old+'\n    if(weatherBusy()){Serial.println("RESTART rejected: weather owner active");return;}')
     path.write_text(s)

@@ -7,15 +7,15 @@ namespace lab {
 // Physical button masks match SleepRuntime's {GPIO7,6,0,45} order.
 enum class SettingsPage:uint8_t {Root,Computer,Display,Bluetooth,Wifi,Battery};
 enum class SettingsIntent:uint8_t {None,Exit,OpenComputer,OpenDisplay,OpenBluetooth,OpenWifi,OpenBattery,
- SleepToggle,Hold,FaceToggle,GrayToggle,PartialToggle,BleToggle,BleConfirm,BleCancel,BleForget,BlePreview,WifiToggle};
-struct SettingsCapabilities {bool bluetooth=false,wifi=false,battery=false;};
+ SleepToggle,Hold,FaceToggle,GrayToggle,PartialToggle,BleToggle,BleConfirm,BleCancel,BleForget,BlePreview,WifiToggle,WeatherSyncToggle,PrivateSyncToggle};
+struct SettingsCapabilities {bool bluetooth=false,wifi=false,battery=false,shortcuts=false;};
 struct SettingsData {
  SettingsCapabilities caps;
  DisplayPreferences pref;
  bool usb=false,timeValid=false,sleepKnown=false,sleepEnabled=false,held=false,rtc=false;
  const char* wake="reset";
  bool bleEnabled=false,bleReady=false,bleFault=false,bleChallenge=false,blePreview=false;
- uint32_t bleNumber=0;
+ uint32_t bleNumber=0;bool weatherSyncEnabled=true,privateSyncEnabled=false;
  bool wifiOn=false,wifiConnected=false,wifiKnown=false,wifiAwake=false,wifiProvision=false,wifiError=false;
  bool batteryKnown=false;unsigned batteryBars=0;
 };
@@ -60,6 +60,10 @@ inline SettingsRows settingsRows(SettingsPage page,const SettingsData& d){
    r.add("蓝牙",d.bleFault?"状态未知":d.bleReady?"已连接":d.bleEnabled?(d.bleChallenge?"配对中":"连接中"):"关闭",I::BleToggle);
    r.add("通知内容",d.blePreview?"显示":"隐藏",I::BlePreview);
    r.add("清除配对","",I::BleForget);
+   if(d.caps.shortcuts){
+    r.add("天气同步",d.weatherSyncEnabled?"开启":"关闭",I::WeatherSyncToggle);
+    r.add("日历位置",d.privateSyncEnabled?"开启":"关闭",I::PrivateSyncToggle);
+   }
   }break;
  case SettingsPage::Wifi:
   if(!d.caps.wifi)break;
