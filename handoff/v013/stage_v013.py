@@ -16,7 +16,11 @@ a.add_argument('--health-runtime',action='store_true',help='compile bounded real
 a.add_argument('--weather-runtime',action='store_true',help='compile optional USB and existing-WiFi weather update, default radio OFF')
 a.add_argument('--wifi-runtime',action='store_true',help='compile guarded real WiFi candidate, radio starts OFF')
 a.add_argument('--battery-log',action='store_true',help='dedicated bounded RTC battery diagnostic profile; default firmware unchanged')
+a.add_argument('--battery-persist',action='store_true',help='opt-in non-formatting file backend; locked unless verified geometry flags supplied')
+a.add_argument('--battery-full',action='store_true',help='guarded natural full-test mode; requires explicit physical evidence before enabling runtime gates')
 args=a.parse_args()
+if args.battery_full and not args.battery_persist: raise SystemExit('--battery-full needs --battery-persist')
+if args.battery_persist and not args.battery_log: raise SystemExit('--battery-persist needs --battery-log')
 if args.health_runtime and not args.steps_runtime: raise SystemExit('Health runtime requires --steps-runtime for verified shared motion ownership')
 if (args.ble_runtime or args.wifi_runtime or args.steps_runtime or args.weather_runtime) and args.face!='integrated':
     raise SystemExit('Real radio candidates require --face integrated')
@@ -113,6 +117,14 @@ patch_power_entry(target/'Zhiyu.ino')
 if args.battery_log:
     from battery.stage_log import patch_entry as patch_log_entry
     patch_log_entry(target/'Zhiyu.ino')
+if args.battery_persist:
+    from battery.stage_persist import patch_entry as patch_persist_entry
+    patch_persist_entry(target/'Zhiyu.ino')
+if args.battery_full:
+    from battery.stage_full import patch_entry as patch_full_entry, patch_sleep, patch_runtime
+    patch_full_entry(target/'Zhiyu.ino')
+    patch_sleep(target/'sleep_runtime.hpp')
+    patch_runtime(target/'battery_runtime.hpp')
 if args.health_runtime:
     from health.stage_health import patch_frame_service
     patch_frame_service(target/'Zhiyu.ino')
