@@ -14,18 +14,21 @@
 ```
 -DWATCHY_BAT_FILE_VERIFIED=1 -DWATCHY_BAT_FILE_LABEL=\"<actual FAT label>\" -DWATCHY_BAT_FILE_ADDRESS=<verified> -DWATCHY_BAT_FILE_SIZE=<verified>
 -DWATCHY_BAT_ADC_LOW_MV=<measured> -DWATCHY_BAT_CELL_LOW_MV=<measured> -DWATCHY_BAT_ADC_HIGH_MV=<measured> -DWATCHY_BAT_CELL_HIGH_MV=<measured> -DWATCHY_BAT_CHARGE_ACTIVE=<verified 0 or 1>
--DWATCHY_BAT_FULL_VERIFIED=1 -DWATCHY_BAT_FULL_START_MV=<verified> -DWATCHY_BAT_FULL_STOP_MV=<safe verified cutoff>
+-DWATCHY_BAT_FULL_VERIFIED=1 -DWATCHY_BAT_FULL_PLATFORM_VERIFIED=1 -DWATCHY_BAT_FULL_START_MV=<verified> -DWATCHY_BAT_FULL_STOP_MV=<safe verified cutoff>
 ```
-无实测证明时不加任何 VERIFIED=1。先在本地编译锁定版和普通基线，不刷机。之后现场明确同意方可 app-only 写入。用原 `BAT CAL CHECK` 检查第三点，独立核实 CHARGE 状态和端电压。
+`WATCHY_BAT_FULL_PLATFORM_VERIFIED` 是额外独立门槛：须有真实硬件看门狗/板级低压保护、SD/EPD双核阻塞、无周期清醒源和深睡失败的真实故障验收。软件的2.5/10秒期限只能保证主循环获得CPU时执行，不能证明底层I/O、IRQ或ESP睡眠API在所有物理故障下有界；清唤醒源失败可能反复安全重启，仍需独立硬件保护。因此未实证前此门槛必须为0，无实测证明时也不加任何其他 VERIFIED=1。先在本地编译锁定版和普通基线，不刷机。之后现场明确同意方可 app-only 写入。用原 `BAT CAL CHECK` 检查第三点，独立核实 CHARGE 状态和端电压。
 
 ## 操作
 
 `BAT LOG PERSIST STATUS` 检查已配置存储门槛（TF实际插卡、容量、挂载及文件新建仍在ARM时核实），`BAT LOG PERSIST ARM 1/5/15` 使用短时自然模式，仍有 2h/48 行安全限制。在USB下新建 `BAT<UTC epoch>.BIN` 文件，128 KiB预分配、无空闲空间或文件名已存在失败即停止，旧文件不覆盖。拔除所有充电线。短时模式结束后导出原RTC CSV，同时文件可在重启后 `BAT LOG PERSIST EXPORT <epoch>` 导出有效 64B 槽的十六进制行。`BAT LOG CLEAR` 只清RTC，不清除文件。禁止使用恢复/格式化自动处理损坏文件。
 
-完整模式仅解锁后 `BAT FULL ARM VERIFIED`（操作员已经核验正常充电结束、实际校准、截止和环境安全）；五分钟采样，正常分钟表盘/正常 deep sleep，无强制清醒、马达、BMA/PPG、Wi-Fi或外部负载。持久化每点定长记录，最多2046样本，预留结束槽（最长约7.1日，容量耗尽属于异常停止）。日志有 Begin/Row/End，完整断电后可导出有效前缀，不能据此测瞬时电流、mAh或SOC。真实完整可用放电只到安全软件截止点，不到电池保护断路。完成时必须先写有效持久化 End，随后全刷显示「放电测试结束，手表已关机」，检查面板ACK及BUSY结束，再移除所有周期唤醒源，仅保留既有经验证RTC按键唤醒并进入非周期深睡；并非物理断开电池。深睡入口失败改为异常屏。人工/故障中止显示不同文字并按正常睡眠策略恢复。手动恢复用原RTC按键或已验证复位/USB下载模式；不把 USB 供电当经证实的唤醒源。`BAT FULL STOP` 可取消，`BAT FULL HOME` 从终止屏返回。
+完整模式仅解锁后 `BAT FULL ARM VERIFIED`（操作员已经核验正常充电结束、实际校准、截止和环境安全）；五分钟采样，正常分钟表盘/正常 deep sleep，无强制清醒、马达、BMA/PPG、Wi-Fi或外部负载。持久化每点定长记录，最多2046样本，预留结束槽（另有7天总上限；首点900秒、后续漏采420秒硬逻辑上限，容量耗尽属于异常停止）。日志有 Begin/Row/End，完整断电后可导出有效前缀，不能据此测瞬时电流、mAh或SOC。真实完整可用放电只到安全软件截止点，不到电池保护断路。完成时必须先写有效持久化 End，随后全刷显示「放电测试结束，手表已关机」，检查面板ACK及BUSY结束，再移除所有周期唤醒源，仅保留既有经验证RTC按键唤醒并进入非周期深睡；并非物理断开电池。低压、数据故障、人工取消、时间异常均先锁停机状态，再异步保存最终记录。写卡2.5秒未返回、显示/ACK/BUSY累计10秒未完成或面板故障时不强行关闭后台任务，不等待其文件系统锁，直接尝试无周期深睡，可能丢最后一条甚至损伤 FAT；尽量保留已提交前缀。成功文字只在持久化 End 核验与清醒源预检成功后请求。正常仅保留原 RTC 按键；若按住键/USB或休眠被拒绝，清除全部唤醒源并调用非周期深睡；若清除失败，保留 RTC 故障锁后重启，不回常规分钟表盘。实际恢复用原 RTC 按键或经实证物理复位，不将 USB 接入当唤醒保证。`BAT FULL STOP` 可终止但不能取消安全休眠锁。
 
 ## 格式及故障测试
 
-64字节小端槽：magic、序号、类型和长度、40B载荷、CRC32、反码及独立末尾提交标记。每次写入先body/fsync，再commit/fsync，再读回；不复用坏槽，断电后有效前缀仍可读。底层 FAT 元数据/掉电原子性必须实机验证，不能由 CRC 宣称硬件掉电零损失。Row载荷为PR12 `batlog::Row` 原生ESP32-S3小端布局；Begin持有 epoch/间隔（full 另有start/stop mV），End持有epoch/reason。字体位图由 Noto Sans CJK SC 生成，SIL OFL见 `font-license-noto.txt`。
+64字节小端槽：magic、序号、类型和长度、40B载荷、CRC32、反码及独立末尾提交标记。每次写入先body/fsync，再commit/fsync，再读回；不复用坏槽，断电后有效前缀仍可读。底层 FAT 元数据/掉电原子性必须实机验证，不能由 CRC 宣称硬件掉电零损失。Row载荷为PR12 `batlog::Row` 原生ESP32-S3小端布局；Begin持有 epoch/间隔及64位随机会话nonce（full 另有start/stop mV），重新挂载时验证完整Begin和预期序号/短日志既有行前缀，卡容量不用于身份认证，End持有epoch/reason。字体位图由 Noto Sans CJK SC 生成，SIL OFL见 `font-license-noto.txt`。
 
 主机 `g++ -std=c++17 -Wall -Wextra -Werror -I Zhiyu tests/test_battery_persist.cpp` 与 `tests/test_battery_full.cpp` 分别运行，校验CRC、断电中断及安全状态门槛。Python overlay锚点组合已核实。目标编译与实机均待本地工具链完成；不要把主机模型通过当实机验证。
+
+
+新增回归：`g++ -std=c++17 -Wall -Wextra -Werror -I Zhiyu -I tests/tf_stubs tests/test_battery_tf.cpp -Wl,--wrap=write,--wrap=read,--wrap=fsync`，模拟缓存卡信息恒定时底层读写错误、短写、同步失败、预分配失败与有效前缀。完整模式单元测试覆盖独立 awake monotonic、跨可信深睡序号和保守 wake 预算、漏采/总期限、终止 I/O/BUSY/ACK 决策。

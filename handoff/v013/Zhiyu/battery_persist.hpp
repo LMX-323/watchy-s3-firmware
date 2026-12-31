@@ -26,6 +26,7 @@ template<class IO> class Log {
    if(!valid(p,uint32_t(i+1)) || ((i==0)!=(p[8]==uint8_t(Kind::Begin))))return state_=Scan::Torn;
    ++count_;if(p[8]==uint8_t(Kind::End))return state_=Scan::Closed;
  }return state_=Scan::Full;}
+ bool matchesBegin(const void*data,size_t n){uint8_t p[Slot];return n<=Payload&&read(0,p)&&p[8]==uint8_t(Kind::Begin)&&p[9]==n&&!memcmp(p+12,data,n);}
  bool read(size_t i,uint8_t*p){return i<count_&&io_.read(i*Slot,p,Slot)&&valid(p,uint32_t(i+1));}
  bool append(Kind k,const void*data,size_t n){
    if(n>Payload || count_>=Capacity || (count_==0)!=(k==Kind::Begin) || (state_!=Scan::Blank&&state_!=Scan::Ready))return false;
@@ -39,3 +40,4 @@ template<class IO> class Log {
  }
 };
 }}
+

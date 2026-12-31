@@ -54,12 +54,10 @@ class FileIO {
      if(SD_MMC.cardType()==CARD_NONE||SD_MMC.cardSize()!=uint64_t(WATCHY_BAT_TF_BYTES))return false;
    }else{if(!FFat.begin(false,WATCHY_BAT_FILE_MOUNT,1,WATCHY_BAT_FILE_LABEL))return false;mounted_=true;}
    char path[128];int len=snprintf(path,sizeof path,"%s/BAT%lu.BIN",WATCHY_BAT_FILE_MOUNT,(unsigned long)epoch);if(len<=0||size_t(len)>=sizeof path)return false;
-   fd_=open(path,create?(O_WRONLY|O_CREAT|O_EXCL):O_RDWR,0600);
+   fd_=open(path,create?(O_RDWR|O_CREAT|O_EXCL):O_RDWR,0600);
    if(fd_<0)return false;
-   if(create){uint8_t pad[512];memset(pad,0xff,sizeof pad);for(size_t i=0;i<Bytes;i+=sizeof pad)if(::write(fd_,pad,sizeof pad)!=sizeof pad)return false;
-     if(fsync(fd_))return false;
-     const int closed=::close(fd_);fd_=-1;if(closed)return false;
-     fd_=open(path,O_RDWR);if(fd_<0)return false;}
+   if(create){uint8_t pad[512];memset(pad,0xff,sizeof pad);for(size_t i=0;i<Bytes;i+=sizeof pad)if(!present()||::write(fd_,pad,sizeof pad)!=ssize_t(sizeof pad))return false;
+     if(!sync())return false;}
    struct stat st{};return fstat(fd_,&st)==0&&S_ISREG(st.st_mode)&&size_t(st.st_size)==Bytes;
  }
  void closeFile(){if(fd_>=0){::close(fd_);fd_=-1;}if(mounted_){if(tf_)SD_MMC.end();else FFat.end();mounted_=false;tf_=false;}}
@@ -69,3 +67,4 @@ class FileIO {
  bool sync(){return present()&&fd_>=0&&fsync(fd_)==0;}
 };
 }}
+
