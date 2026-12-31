@@ -20,7 +20,9 @@ a.add_argument('--battery-persist',action='store_true',help='opt-in non-formatti
 a.add_argument('--battery-full',action='store_true',help='guarded natural full-test mode; requires explicit physical evidence before enabling runtime gates')
 a.add_argument("--battery-trend",action="store_true",help="TF raw probe, separate storage verification, supervised bounded ADC trend")
 a.add_argument("--battery-cutoff-3200",action="store_true",help="candidate 3200 mV battery-side software stop; full gates remain locked")
+a.add_argument("--battery-sd-enable40-low",action="store_true",help="explicit raw-probe-only GPIO40 low enable; default untouched")
 args=a.parse_args()
+if args.battery_sd_enable40_low and not args.battery_trend: raise SystemExit("--battery-sd-enable40-low requires --battery-trend probe profile")
 if args.battery_cutoff_3200 and not args.battery_full: raise SystemExit("--battery-cutoff-3200 requires --battery-full and its original gates")
 if args.battery_trend and (not args.battery_persist or args.battery_full): raise SystemExit("--battery-trend requires --battery-log --battery-persist and excludes --battery-full")
 if args.battery_full and not args.battery_persist: raise SystemExit('--battery-full needs --battery-persist')
@@ -77,6 +79,7 @@ paths=['','bridge/include','mite_dep/src','mite_dep/gfx','mite_dep/shim','ui/mit
 include_paths=[str(args.work/"dep_src"/p) for p in paths]
 if any(any(c.isspace() for c in p) for p in include_paths): raise SystemExit("Use a short ASCII working path without spaces (on Windows, a temporary subst drive is supported by the existing local build)")
 flags=" ".join("-I"+p for p in include_paths)
+if args.battery_sd_enable40_low: flags+=" -DWATCHY_BAT_SD_ENABLE40_LOW=1"
 if args.battery_cutoff_3200: flags+=" -DWATCHY_BAT_FULL_CUTOFF_PRESET_3200=1"
 if args.face != 'stock':
     from face_d.stage_face import install
@@ -146,5 +149,6 @@ print('TARGET',target)
 print('FLAGS',flags)
 print('LINK_FLAGS',link_flags)
 print('No host patch, SDK or firmware flash applied.')
+
 
 

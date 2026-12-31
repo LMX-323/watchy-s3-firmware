@@ -44,8 +44,10 @@ using namespace lab;
 #define WATCHY_BAT_TREND_PROOF_EPOCH 0
 #define WATCHY_BAT_TREND_PROOF_SEED 0
 #define WATCHY_BAT_TREND_PROOF_CRC 0
+#define WATCHY_BAT_SD_ENABLE40_LOW 0
+namespace lab {namespace batpersist {struct FileIO{static constexpr bool tfLifecycleSafe(){return false;}};}}
 #define pdPASS 1
-static uint32_t ms=0;static uint64_t wall=1800000000;static unsigned samples=0,sleeps=0;
+static uint32_t ms=0;static uint64_t wall=1800000000;static unsigned samples=0,sleeps=0,keyDispatch=0;
 uint32_t millis(){return ms;}
 struct MockSerial {std::string log;void println(const char*x){log+=x;log+='\n';}template<class... A>void printf(const char*f,A...a){char b[512];snprintf(b,sizeof b,f,a...);log+=b;}} Serial;
 struct MockSleep {bool usb=true,clear=false;bool usbConnected(){return usb;}bool batteryUsbClear(){return clear&&!usb;}uint64_t epoch(){return wall;}void tryTerminalSleep(bool){++sleeps;}} sleep;
@@ -56,7 +58,7 @@ uint16_t powerMask(){return 0;} int esp_reset_reason(){return 0;}int esp_sleep_g
 void trendWorker(void*){} int xTaskCreate(void(*)(void*),const char*,unsigned,void*,int,void*){return pdPASS;}
 '''
 POST=r'''
-static void reset(){trendJob.store(JIdle);trendClear();trendHung=false;trendStopCookie=trendStopCheck=0;sleep.usb=true;sleep.clear=false;ms=0;tfAuthAt=trendAuthAt=0;wall=1800000000;samples=sleeps=0;Serial.log.clear();}
+static void reset(){trendJob.store(JIdle);trendClear();trendHung=false;trendStopCookie=trendStopCheck=0;sleep.usb=true;sleep.clear=false;ms=0;tfAuthAt=trendAuthAt=0;wall=1800000000;samples=sleeps=keyDispatch=0;Serial.log.clear();}
 static void shift(unsigned sec,bool usb){ms=sec*1000;wall=1800000000+sec;sleep.usb=usb;}
 static void arm(){TrendWork w{};w.op=TrendJob::Begin;w.session.epoch=w.session.last=uint32_t(wall);w.session.minutes=1;w.session.nonce=5;w.session.nonce2=6;w.session.checksum=battrend::seal(w.session);assert(trendStart(w,30000));}
 static void complete(uint8_t status=JOK){trendJob.store(status);trendService(wall);}
@@ -72,6 +74,9 @@ int main(){
  reset();arm();complete();shift(1,false);trendService(wall);sleep.clear=true;shift(25,false);trendService(wall);assert(trendWork.op==TrendJob::Row&&samples==1);shift(26,true);trendService(wall);assert(trendStopping);complete();assert(trendWork.op==TrendJob::End&&trendWork.reason==unsigned(batlog::End::Usb));complete();assert(!trendActive()&&samples==1);
  reset();arm();complete();shift(1,false);trendService(wall);trendSession.wakeWall=uint32_t(wall);trendSession.seq=9;trendSession.checksum=battrend::seal(trendSession);assert(battrend::recover(trendSession,true,9,uint32_t(wall+60)));shift(61,false);trendBootWall=uint32_t(wall);trendBootMs=ms;trendService(wall);assert(!trendStopping&&trendActive());shift(62,true);trendService(wall);assert(trendStopping&&trendWork.op==TrendJob::End);complete();assert(!trendActive());
  reset();arm();complete();shift(1,true);trendService(wall);assert(!trendStopping&&!trendSession.offline);shift(120,true);trendService(wall);assert(trendWork.op==TrendJob::End&&trendWork.reason==unsigned(batlog::End::Limit));
+ reset();{TrendWork w{};w.op=TrendJob::Probe;assert(trendStart(w,12000));keyCmd(4);assert(keyDispatch==1);shift(13,true);trendService(wall);assert(trendHung&&sleeps==0);shift(14,false);trendService(wall);assert(sleeps==0);keyCmd(4);assert(keyDispatch==2);shift(15,true);complete();assert(trendHung&&sleeps==0);keyCmd(4);assert(keyDispatch==3);}
+ reset();{TrendWork w{};w.op=TrendJob::Probe;assert(trendStart(w,12000));trendJob.store(JOK);keyCmd(4);assert(keyDispatch==1);trendService(wall);assert(trendJob.load()==JIdle);keyCmd(4);assert(keyDispatch==2);}
+ puts("PASS probe timeout does not sleep during worker cleanup, genuine keys dispatch pending/completed/returned");
  puts("PASS emitted entry: pending STOP/key, completed race, Begin fail/timeout, pre-first-sample reconnect, pending Row reconnect, trusted deep resume, initial connected deadline");
 }
 '''
@@ -82,5 +87,7 @@ with tempfile.TemporaryDirectory() as d:
     globals_=s[a:b]
     stop=re.search(r'if\(!strcmp\(b,"BAT TREND STOP"\)\)\{[^\n]+\}',s).group()
     key=re.search(r'if\(mask&&\(trendActive\(\)\|\|[^\n]+?\{trendStop\([^\n]+?return;\}',s).group()
-    cpp=PRE+globals_+'\n'+function(s,'bool trendStart(')+'\n'+function(s,'void trendStop(unsigned why')+'\n'+function(s,'bool trendService(')+'\nvoid stopCmd(const char*b){'+stop+'}\nvoid keyCmd(unsigned mask){'+key+'}\n'+POST
+    guard=re.search(r'if\(\(trendJob.load\(\)!=JIdle\|\|trendHung\)&&trendWork.op!=TrendJob::Probe\)return;',s).group()
+    cpp=PRE+globals_+'\n'+function(s,'bool trendStart(')+'\n'+function(s,'void trendStop(unsigned why')+'\n'+function(s,'bool trendService(')+'\nvoid stopCmd(const char*b){'+stop+'}\nvoid keyCmd(unsigned mask){'+key+guard+'++keyDispatch;}\n'+POST
     src=d/'entry.cpp';src.write_text(cpp);exe=d/('entry.exe' if os.name=='nt' else 'entry');subprocess.run([os.environ.get('CXX','g++'),'-std=c++17','-Wall','-Wextra','-Werror','-I',str(ROOT/'Zhiyu'),str(src),'-o',str(exe)],check=True);subprocess.run([str(exe)],check=True)
+

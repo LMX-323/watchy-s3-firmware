@@ -57,3 +57,16 @@ Begin 建档任务有独立代次取消锁：无论仍pending或已成功但主�
 PROBE/TEST要求实际Home、sleep.enabled与健康帧；PROBE/CHECK成功需同一不中断USB会话，ARM消耗本次证明，断连/新probe/unmount/重新测试即失效。负载、时钟及总期限分别记录原因。TF测试、趋势读写/导出显式检查POSIX close，库的卸载API本身无可核验返回值；旧legacy EXPORT在趋势profile走独立只读文件句柄+12s worker，其他旧profile采用O_RDONLY但同步I/O阻塞仍待实证。USB及离线输出拒绝间隔小于配置值的CRC正确记录，标注异常有效前缀，不能称正常closed。
 
 `python tests/test_trend_entry.py` 用真实生成的 trendStop、trendService、STOP/键入口编译host mock，注入pending、完成未消费、失败、超时、首点前重连、Row在途重连、可信deep恢复等场景；无设备或TF操作。
+
+
+### GPIO0 误触发修复与独立 GPIO40 raw-probe 选项
+
+实际只读探测结束后出现 MENU/OK 物理键低电平不释放的重复现象；GPIO0 是现有按键输入。源码根因见 [IDF 5.5.1 sdmmc_host.c](https://github.com/espressif/esp-idf/blob/v5.5.1/components/esp_driver_sdmmc/src/sdmmc_host.c)：全局 `sdmmc_host_deinit()` 循环所有 slot，不论是否初始化，静态零值的未用slot字段会使 `gpio_reset_pin(0)` 被调用。指定 `sdmmc_host_deinit_slot(1)` 仅清理相应已成功登记的 slot，并在最后一个slot退出时释放host。新 raw backend仅在 `sdmmc_host_init_slot(1)` 成功后调用该API，明确使用带参数的 deinit callback；禁止全局deinit。若 host/slot 初始化部分失败，不假设SDK上下文已填好、不开启其他slot、不重置未知按键，只隔离已知SD bus 4/3/5并锁定，需人工安全复位；无卡/读失败/DMA失败但slot登记成功仍正常slot1释放。release_error同时输出，保留首个错误码。没有任何GPIO0补写、输出或人工吞键恢复操作。真实物理键在raw probe期间及完成未消费时仍走原输入逻辑；其他任务原取消/按键守卫保留。
+
+`--battery-log --battery-persist --battery-trend --battery-sd-enable40-low` 是新显式 **raw只读probe** 电源选项，默认不附加即不主动操作GPIO40；仅在本机已核实卖家例子及引脚为低有效SD使能、局部供电范围与原输入状态允许时选择。只在 `BAT TF PROBE` worker内先写低GPIO锁存、再置输出，等待1秒，完成/无卡/失败清理后恢复输入方向。未触碰其他电源脚，不驱动GPIO0。未经核实不得用于 FAT/日用。若 driver卡住超过12秒，禁止跨线程抢占关GPIO或复位、禁止在worker仍持有slot时进入deep sleep；阻止继续probe，USB保持连接等待worker释放。若最终不能返回，人工安全重启；不能宣称本软件能在SDK/硬件永久卡住时保证恢复GPIO40。该情况下 `BAT TF STATUS` 区分pending与返回后的cleanup码。
+
+另核实 [Arduino core 3.3.5 SD_MMC.cpp](https://github.com/espressif/arduino-esp32/blob/3.3.5/libraries/SD_MMC/src/SD_MMC.cpp) 的1-bit `begin` 将 host.flags 覆盖为单bit，FAT mount/unmount及失败清理使用 [IDF vfs_fat_sdmmc.c](https://github.com/espressif/esp-idf/blob/v5.5.1/components/fatfs/vfs/vfs_fat_sdmmc.c) 的 `call_host_deinit`，无DEINIT_ARG时调用全局deinit。为防止写测试复发，**当前真实ESP目标 TF FAT lifecycle 独立硬锁**（`FileIO::tfLifecycleSafe()==false`），即使旧TF写入/完整/趋势宏为1也拒绝挂载；`BAT TF INFO/PROBE` 输出 `fat_lifecycle_safe=0`。必须先完成另一个经过真实SDK失败路径审查的slot限定FAT挂载/释放方案、真实按键复测和后续单独写授权，才能开放实际TF文件记录。这个硬锁仅针对真实ESP目标，host模拟存储回归仍可执行。不要为了每5分钟日志跳过这一步。未知GPIO供电或任何清理失败均不可视为验证通过。
+
+现有物理按键mask=4正常分发不会直接软件重启；USB在场和按键持续低会阻止原普通deep sleep gate。故此次按键恢复经重连冷启动不能证明先前曾误入deep sleep，也不能证实cold reset是按键直接触发。需实机复测reset/wake cause、USB、真实按下/释放。
+
+主机 `tests/test_battery_tf_raw.cpp` 用 `-I Zhiyu -I tests/raw_sd_stubs` 构建两次（`-DWATCHY_BAT_SD_ENABLE40_LOW=0`/`1`），分别运行 `ok no-card read-fail slot-fail host-fail alloc-fail cleanup-fail`，显式1另跑 `power-fail`。模拟SDK全局deinit会使GPIO0输入无效，而生产RawSD始终只释放slot1/已知bus；验证每种返回GPIO40输入/默认未触碰及真实模拟按键按下释放。`tests/test_battery_tf_target_lock.cpp` 加 `-I tests/tf_stubs` 用target宏模拟真实FAT锁，验证旧flags置1仍不调用mount。`tests/test_trend_entry.py` 额外通过真实overlay函数的probe期间/完成未消费/超时按键和等待worker cleanup场景。所有测试系主机注入，不是硬件证据；当前版仍需本地Arduino目标编译和现场重复只读probe、GPIO0真实键复测。

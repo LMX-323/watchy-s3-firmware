@@ -39,15 +39,26 @@ class FileIO {
  int fd_=-1;bool mounted_=false,tf_=false;uint64_t expected_=0;
  public:
  ~FileIO(){closeFile();}
+ // Arduino 3.3.5 SD_MMC 1-bit replaces host.flags and uses the global
+ // deinit callback, including FAT mount-error paths. IDF 5.5.1 can reset
+ // unused-slot GPIO0. Lock physical FAT until a separate safe mount design
+ // is reviewed; host-only injected tests remain available.
+ static constexpr bool tfLifecycleSafe(){
+#if defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM)
+   return false;
+#else
+   return true;
+#endif
+ }
  static bool verified(){
-   if(WATCHY_BAT_TF_VERIFIED==1)return WATCHY_BAT_FILE_VERIFIED==0 && WATCHY_BAT_TF_BYTES>=Bytes*2;
+   if(WATCHY_BAT_TF_VERIFIED==1)return tfLifecycleSafe() && WATCHY_BAT_FILE_VERIFIED==0 && WATCHY_BAT_TF_BYTES>=Bytes*2;
    if(!WATCHY_BAT_FILE_VERIFIED||!WATCHY_BAT_FILE_ADDRESS||WATCHY_BAT_FILE_SIZE<Bytes*2)return false;
    const auto*p=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_FAT,WATCHY_BAT_FILE_LABEL);
    return p && !p->encrypted && p->address==WATCHY_BAT_FILE_ADDRESS && p->size==WATCHY_BAT_FILE_SIZE;}
  bool openFile(uint32_t epoch,bool create,FileKind kind=FileKind::Legacy,bool readOnly=false,uint64_t testedBytes=0){
    if(create&&readOnly)return false;
    const bool test=kind==FileKind::Test&&WATCHY_BAT_TF_TEST_ALLOWED==1&&testedBytes>=Bytes*2&&!WATCHY_BAT_FILE_VERIFIED;
-   if((kind==FileKind::Test&&!test)||(!verified()&&!test)||epoch<1700000000u)return false;
+   if((kind==FileKind::Test&&!test)||((test||WATCHY_BAT_TF_VERIFIED==1)&&!tfLifecycleSafe())||(!verified()&&!test)||epoch<1700000000u)return false;
    expected_=test?testedBytes:uint64_t(WATCHY_BAT_TF_BYTES);
    // Never format. FAT geometry/ownership and existing filesystem must be
    // verified locally, backed up, and explicitly approved before building.
@@ -74,6 +85,7 @@ class FileIO {
  bool sync(){return present()&&fd_>=0&&fsync(fd_)==0;}
 };
 }}
+
 
 
 

@@ -21,10 +21,11 @@ inline bool partition(const uint8_t*p,uint64_t sectors,uint32_t&start,uint32_t&c
    const uint32_t a=u32(e+8),n=u32(e+12);if(a&&n&&a<sectors&&n<=sectors-a){start=a;count=n;return true;}}
  return false;
 }
-struct Result {bool card=false;uint64_t bytes=0;const char*cardType="unknown";FS fs{};int error=0;unsigned stage=0,ms=0;};
+struct Result {bool card=false;uint64_t bytes=0;const char*cardType="unknown";FS fs{};int error=0,releaseError=0;unsigned stage=0,ms=0;};
 // Capability-limited backend: only init, sector reads and release. No mount,
 // free-space query, directory enumeration, filesystem write/repair or format.
 template<class Raw> Result probe(Raw& raw){Result r;const uint32_t clock=raw.time();r.stage=1;r.error=raw.begin();if(!r.error){r.stage=2;r.error=raw.identify(r.bytes,r.cardType);r.card=!r.error&&r.bytes>=512;}
  uint8_t data[512]{};if(r.card){r.stage=3;r.error=raw.read(0,data);if(!r.error){r.fs=boot(data,r.bytes);uint32_t first=0,count=0;if(!r.fs.total&&partition(data,r.bytes/512,first,count)){r.stage=4;r.error=raw.read(first,data);if(!r.error)r.fs=boot(data,uint64_t(count)*512);}}}
- const int close=raw.end();if(!r.error&&close){r.stage=5;r.error=close;}r.ms=raw.time()-clock;return r;}
+ const int close=raw.end();r.releaseError=close;if(!r.error&&close){r.stage=5;r.error=close;}r.ms=raw.time()-clock;return r;}
 }}
+
