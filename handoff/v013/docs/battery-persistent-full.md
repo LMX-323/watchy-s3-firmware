@@ -32,3 +32,9 @@
 
 
 新增回归：`g++ -std=c++17 -Wall -Wextra -Werror -I Zhiyu -I tests/tf_stubs tests/test_battery_tf.cpp -Wl,--wrap=write,--wrap=read,--wrap=fsync`，模拟缓存卡信息恒定时底层读写错误、短写、同步失败、预分配失败与有效前缀。完整模式单元测试覆盖独立 awake monotonic、跨可信深睡序号和保守 wake 预算、漏采/总期限、终止 I/O/BUSY/ACK 决策。
+
+
+
+### 明确选择3.20V候选停止参数
+
+另见 [3.2V候选保护方案（锁定版）](battery-cutoff-3200.md)。该preset既不确认硬件保护也不解除完整测试门槛。

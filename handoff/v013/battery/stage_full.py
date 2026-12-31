@@ -92,6 +92,7 @@ def patch_entry(path):
  if(jobState.load()!=JobIdle){if(fullActive()&&!strcmp(b,"BAT FULL STOP"))fullFinish(false,uint32_t(sleep.epoch()),unsigned(batlog::End::User));return;}
  if(!strncmp(b,"BAT FULL",8)){
    if(!sleep.usbConnected()){Serial.println("BAT FULL local USB required");return;}
+   if(!strcmp(b,"BAT FULL STATUS")){Serial.printf("BAT FULL active=%d candidate_preset=%d stop_cell_mv=%d start_cell_mv=%d voltage_gate=%d platform_gate=%d calibration_covers=%d storage_config=%d ready_parameters=%d; physical evidence still required\\n",fullActive(),WATCHY_BAT_FULL_CUTOFF_PRESET_3200,WATCHY_BAT_FULL_STOP_MV,WATCHY_BAT_FULL_START_MV,WATCHY_BAT_FULL_VERIFIED,WATCHY_BAT_FULL_PLATFORM_VERIFIED,batteryRuntime.fullCalibrationValid(WATCHY_BAT_FULL_START_MV,WATCHY_BAT_FULL_STOP_MV),batpersist::FileIO::verified(),batfull::ready());return;}
    if(!strcmp(b,"BAT FULL STOP")){fullFinish(false,uint32_t(sleep.epoch()),unsigned(batlog::End::User));return;}
    if(!strcmp(b,"BAT FULL ARM VERIFIED")){
      const uint64_t epoch=sleep.epoch();
@@ -100,7 +101,7 @@ def patch_entry(path):
      if(!io.openFile(uint32_t(epoch),true)||log.scan()!=batpersist::Scan::Blank||!log.append(batpersist::Kind::Begin,meta,sizeof meta)){Serial.println("BAT FULL storage failed; not armed");return;}
      fullSession=candidate;bootWall=uint32_t(epoch);bootMs=millis();fullStopMagic=fullStopCheck=0;Serial.println("BAT FULL ARMED natural profile 5min; physically disconnect all charge sources");return;
    }
-   Serial.println("BAT FULL ARM VERIFIED / STOP; recover via RTC key or physical reset; explicit approval and measured evidence required");return;
+   Serial.println("BAT FULL STATUS / ARM VERIFIED / STOP; recover via RTC key or physical reset; explicit approval and measured evidence required");return;
  }
  if(fullActive()&&!strncmp(b,"BAT LOG",7)){Serial.println("BAT FULL active; STOP first");return;}
  if(!strncmp(b,"BAT LOG PERSIST",15)''')
@@ -134,4 +135,5 @@ def patch_runtime(path):
  s=s.replace(anchor,''' public:
   static bool fullCalibrationValid(int start,int stop){const auto c=calibration();return c.valid()&&(c.chargeActive==0||c.chargeActive==1)&&start<=c.cellHigh&&stop>=c.cellLow&&start>stop;}
   static void calInfo()''');path.write_text(s)
+
 

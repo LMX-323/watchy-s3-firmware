@@ -8,7 +8,19 @@ namespace lab { namespace batfull {
 #ifndef WATCHY_BAT_FULL_PLATFORM_VERIFIED
 #define WATCHY_BAT_FULL_PLATFORM_VERIFIED 0
 #endif
+// Explicit candidate only. The supplier's reported divider/charger design
+// does not establish ADC scale, actual cutoff or safe margin on this board.
+#ifndef WATCHY_BAT_FULL_CUTOFF_PRESET_3200
+#define WATCHY_BAT_FULL_CUTOFF_PRESET_3200 0
+#endif
+#if WATCHY_BAT_FULL_CUTOFF_PRESET_3200 == 1
+#if defined(WATCHY_BAT_FULL_STOP_MV) && WATCHY_BAT_FULL_STOP_MV != 3200
+#error 3200 mV preset conflicts with an explicitly different stop value
+#endif
 #ifndef WATCHY_BAT_FULL_STOP_MV
+#define WATCHY_BAT_FULL_STOP_MV 3200
+#endif
+#elif !defined(WATCHY_BAT_FULL_STOP_MV)
 #define WATCHY_BAT_FULL_STOP_MV 0
 #endif
 #ifndef WATCHY_BAT_FULL_START_MV
@@ -37,4 +49,5 @@ inline void metadata(uint8_t*p,const Session&s,unsigned start,unsigned stop){bat
 // Absolute wall time is checked against a separate awake monotonic timer.
 inline bool clockOK(uint32_t wall,uint32_t anchor,uint32_t elapsed){if(wall<anchor)return false;const uint32_t d=wall-anchor;return d>elapsed?d-elapsed<=5:elapsed-d<=5;}
 }}
+
 
