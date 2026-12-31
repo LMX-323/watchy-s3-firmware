@@ -54,7 +54,7 @@ void restoreSteps(){
  peripherals.steps=stepRuntime.view();peripherals.steps.backgroundFace=stepSchedule.enabled();saveStepJournal(now);
 }
 void stepStatus(){
- Serial.printf("STEP scope=observed-not-all-day algorithm=%s mode=%u verified=%d background=%d addr=0x%02x running=%d valid=%d count=%lu stop_unverified=%d\\n",stepRuntime.experimental()?"PROMINENCE":"LEGACY",unsigned(stepSchedule.mode()),stepRuntime.manualVerified(),stepRuntime.backgroundRunning(),unsigned(stepRuntime.addr()),stepRuntime.running(),stepRuntime.known(),(unsigned long)stepRuntime.count(),stepRuntime.unsafe());
+ Serial.printf("STEP scope=observed-not-all-day algorithm=PROMINENCE mode=%u verified=%d background=%d addr=0x%02x running=%d valid=%d count=%lu stop_unverified=%d\\n",unsigned(stepSchedule.mode()),stepRuntime.manualVerified(),stepRuntime.backgroundRunning(),unsigned(stepRuntime.addr()),stepRuntime.running(),stepRuntime.known(),(unsigned long)stepRuntime.count(),stepRuntime.unsafe());
  const auto d=stepRuntime.diagnostics();
  Serial.printf("STEP DIAG elapsed_ms=%lu setup_ms=%lu polls=%lu ready_misses=%lu bus_errors=%lu invalid=%lu samples=%lu start_delay_ms=%lu max_gap_ms=%lu gaps_gt80=%lu gaps_gt160=%lu peaks=%lu amp_reject=%lu cadence_reject=%lu gate_defer=%lu gate_loss=%lu qualified_runs=%lu confirmed=%lu pending=%lu credited=%lu\\n",
   (unsigned long)d.duration,(unsigned long)d.setupMs,(unsigned long)d.polls,(unsigned long)d.notReady,(unsigned long)d.busErrors,(unsigned long)d.invalid,(unsigned long)d.good,(unsigned long)d.firstDelay,(unsigned long)d.maxGap,(unsigned long)d.gaps80,(unsigned long)d.gaps160,(unsigned long)d.detector.candidates,(unsigned long)d.detector.amplitudeRejects,(unsigned long)d.detector.cadenceRejects,(unsigned long)d.detector.deferredPeaks,(unsigned long)d.detector.lostRuns,(unsigned long)d.detector.qualifiedRuns,(unsigned long)d.detector.credited,(unsigned long)d.pending,(unsigned long)d.sessionCredits);
@@ -104,7 +104,6 @@ void stepBackgroundTick(uint64_t epoch){
 }
 void stepConfigure(StepMode mode){
  if(mode==StepMode::Off){stepStop();dirty=true;stepStatus();return;}
- if(stepRuntime.experimental()){Serial.println("STEP BG rejected: experimental algorithm is manual-only; select LEGACY and validate again");return;}
  if(stepRuntime.running()&&!stepRuntime.backgroundRunning()) {Serial.println("STEP BG rejected: finish manual experiment first");return;}
  if(!stepSafe()||!stepSchedule.choose(mode,stepRuntime.manualVerified()||stepSchedule.enabled(),sleep.epoch())){
    Serial.println("STEP BG rejected: first perform successful physical 60s STEP experiment and confirm normal stop");return;
@@ -147,11 +146,9 @@ void status(){''')
     if(stepSafe()&&!stepRuntime.awakeRequired()){ const bool ok=stepRuntime.probe(); Serial.printf("STEP ID probe=%d addr=0x%02x\\n",ok,unsigned(stepRuntime.addr())); }
     else Serial.println("STEP PROBE rejected");return;
   }
-  if(!strcmp(b,"STEP ALGO")){Serial.printf("STEP ALGO %s volatile_until_reset\\n",stepRuntime.experimental()?"PROMINENCE":"LEGACY");return;}
-  if(!strcmp(b,"STEP ALGO LEGACY")||!strcmp(b,"STEP ALGO PROMINENCE")){
-    if(!boardOK()||!sleep.usbConnected()||!stepSafe()||stepSchedule.enabled()||!stepRuntime.selectExperimental(!strcmp(b,"STEP ALGO PROMINENCE")))Serial.println("STEP ALGO rejected: require healthy USB idle, STEP BG OFF");
-    else Serial.printf("STEP ALGO %s selected; experimental is manual-only; legacy requires new validation\\n",stepRuntime.experimental()?"PROMINENCE":"LEGACY");return;
-  }
+  // Status-only, no selector or state transition (including former host tools).
+  if(!strcmp(b,"STEP ALGO")){Serial.println("STEP ALGO PROMINENCE fixed");return;}
+  if(!strncmp(b,"STEP ALGO ",10)){Serial.println("STEP ALGO rejected: only PROMINENCE is available; no selection");return;}
   if(!strcmp(b,"STEP BG OFF")){stepConfigure(StepMode::Off);return;}
   if(!strcmp(b,"STEP BG 1")){stepConfigure(StepMode::Every1);return;}
   if(!strcmp(b,"STEP BG 5")){stepConfigure(StepMode::Every5);return;}

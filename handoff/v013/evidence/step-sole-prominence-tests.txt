@@ -1,0 +1,25 @@
+Watchy-S3 sole prominence software counter — cleanup of PR9 selection
+Base main c5f20267aa13ba342486d1796a0d904cb510f9fc, tree 54f51451055439bed4b53eda9d71eaf3c208f1aa.
+Only current v013 step detector, runtime, RTC journals, staging, tests and active documentation changed. Historical v011/v012 and dated A/B evidence are untouched. No actual device use; no burn, calibration, personal traces or claimed real-world accuracy.
+
+Host:
+- Exact former selected PROMINENCE vs current sole detector, using pinned former C source from base's git tree: all per-sample credits and aggregate diagnostics identical on 142 deterministic synthetic traces / 100838 samples (regular/irregular/weak/slow/fast/short/static/office/drop/gap and seeded random gait/timing).
+- Actual C++ estimator test passed; deterministic 25Hz clean 4/6/8/12/30 steps -> 0/0/8/12/30, weak 30 -> 26, slow/fast 30 -> 30, one-in-five drop 30, 320ms gap 26.
+- Deterministic noisy stress 30-step regular/irreg/weak/slow/fast ->31/30/26/23/31, short4/6/8/12 ->0/0/9/13. Office/static/drop controls 0; missed steps and one-step overcount limitations remain.
+- Public reference d4b015c09483ff671f5b3998b2aefdfe67ac27e6, 28 traces: all counts identical to the prominence column in historical evidence/step-profile-tests.txt; 14 walking traces equal-trace-weight MAPE 8.45%. Community labels are not clinical or device validation.
+- Runtime mock: 8 x realistic DRDY phases 148–151/150, no phantom gap counts; static zero/unknown, manual real sample proof, failed restore/other owner cannot grant proof, explicit periodic/continuous, background cannot self-authorize, stop restores, same-algorithm same-day accumulation, no extrapolation, retained valid RTC, cross-day clear. Literal old count/old continuous or periodic schedule, retagged v1 checksum, bad/unknown RTC are rejected. Original BMA power-restore journal unchanged.
+- All-five, default and historical stock stage generated from verified original 112-file manifest. All-five stage guard checks passed: sole detector/no selector, versioned journals, explicit fresh manual proof on upgrade, PPG/Wi-Fi ownership, read-only BMA probe/no raw credits, sleep/wake, power, settings, transfer, timing and all 8 NVS wrap flags.
+- BMA hardware mock read-only probe passed; PPG runtime 9 groups, background 6 groups, original/new timing service and safety comparisons pass; USB sync 18 and USB weather 8 tests.
+- Actual staged UI Steps unknown/zero/partial marker and start/stop, Health UI, 1034 settings frames, 16 display settings renders, alignment/pagination, 384 maintenance renders pass. No UI layout changes.
+- No private trace replay this run; existing private aggregate from historical A/B evidence not a new result.
+
+Target compilation:
+Arduino CLI 1.3.1, esp32 core 3.3.5, 16 MB DIO, PSRAM disabled, 3MiB app0, HW CDC/JTAG and CDC on boot. Original archive SHA256 08241ef49f601ea4cc0a2391d6d15619fbad943cd60c886402e15d971401a372, canonical 112-file manifest 2f0cfb91f4a607ce8b14bc5111140759722bd12f4c6d4ac3cff700eca9c6a851.
+MiteOS c133347aef9448abefb2ef005d660e6592de02c3, Adafruit GFX d4720987895bc49bdb38beb9d3e288de8bd59078.
+FQBN esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,FlashMode=dio
+Use generated include_flags.txt for compiler.cpp.extra_flags AND compiler.c.extra_flags; link_flags.txt for compiler.c.elf.extra_flags.
+Default (no optional runtime): program 820747 B / static RAM 54696 B; app 821056 B; SHA256 1e9ceeb2ec1d15d9eec1eac1838818bbc418c4a07a9a5af6888346c68f6b16c2.
+Full five (--ble-runtime --wifi-runtime --steps-runtime --health-runtime --weather-runtime): program 1790463 B / static RAM 99564 B; app 1790768 B; SHA256 03b8a47565285a682698923e390ffbf111bbd418b570af21ed47dc75f27da446.
+Eight NVS wrap linker flags and seven wifiNvsLinkGuard g1..g7 ELF references retained.
+Full ELF exposes aos_step_detect_init/feed, no init_profile or selectExperimental; default lacks step implementation.
+esptool 5.1.0 offline image-info: both ESP32-S3 ID 9, 16MB DIO 80MHz, checksums and validation hashes valid. No binaries shipped in public commit. Physical BMA422 timing, count accuracy, battery/peripheral behavior, BLE coexistence and actual upgrade retained state remain to verify.
