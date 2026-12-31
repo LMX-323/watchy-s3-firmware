@@ -14,18 +14,22 @@ CHARS=("天气日历定位晴朗多云阴雨雪雾霾雷阵小中大暴风霜冻
 def emit(path):
  data=path.read_bytes();assert hashlib.sha256(data).hexdigest()==SOURCE_SHA,"Font input mismatch"
  out=["// InfoD Native CJK, derived from Noto Sans SC 2.04 (SIL OFL 1.1).",
- "// Native 1bpp raster at 16/28px, no scaling. See INFO_FONT_LICENSE.txt."]
- for size,name in [(16,"kInfoNative16"),(28,"kInfoNative28")]:
+ "// Native 1bpp raster at 14/16/17/28/48px, no scaling. See INFO_FONT_LICENSE.txt."]
+ for size,name in [(16,"kInfoNative16"),(28,"kInfoNative28"),(48,"kInfoWeather48"),(14,"kInfoOpticalSmall")]:
   font=ImageFont.truetype(str(path),size)
-  font.set_variation_by_axes([500])
+  font.set_variation_by_axes([400 if size==14 else 650 if size==48 else 500])
+  latin=ImageFont.truetype(str(path),17) if size==14 else font
+  if size==14:latin.set_variation_by_axes([400])
+  slash=ImageFont.truetype(str(path),12) if size==14 else font
+  if size==14:slash.set_variation_by_axes([400])
   glyphs=[];pixels=[]
-  for c in sorted(set(CHARS),key=ord):
+  for c in sorted(set("0123456789:/天气日历定位更新" if size==14 else "0123456789-" if size==48 else CHARS+("?" if size==28 else "")),key=ord):
    im=Image.new('1',(size*4,size*4),0);d=ImageDraw.Draw(im);d.fontmode='1'
-   x=size;y=size*2;d.text((x,y),c,font=font,fill=1,anchor='ls')
+   x=size;y=size*2;face=slash if size==14 and c=='/' else latin if size==14 and ord(c)<128 else font;d.text((x,y),c,font=face,fill=1,anchor='ls')
    box=im.getbbox()
    if not box:continue
    crop=im.crop(box);w,h=crop.size;stride=(w+7)//8
-   glyphs.append((ord(c),len(pixels),w,h,round(font.getlength(c)),box[0]-x,box[1]-y))
+   glyphs.append((ord(c),len(pixels),w,h,round(face.getlength(c)),box[0]-x,-h if size==14 and c=="/" else box[1]-y))
    for row in range(h):
     for byte in range(stride):
      v=0

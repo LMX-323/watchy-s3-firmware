@@ -16,7 +16,7 @@ assert 'infoFamilyHistory[0]>infoPrivate' in s and 'infoFamilyHistory[2]>infoPri
 assert 'panel.busy()&&!panel.lastTrace().partial' in s
 assert 'infoHistory&&' in s
 assert (p/'dep_src/ui/mite_theme_zh/info_native_glyphs.inc').is_file()
-assert 'infoNativeLine' in view and 'tempRight+3' in view
+assert 'infoNativeLine' in view and 'InfoFace::WeatherBig' in view
 assert '||!shortcutUiReady||infoSubmittedLink!=shortcutUiEpoch||infoSubmittedGeneration!=shortcutUiGeneration' in s
 assert s.index('infoSubmittedPrivate>infoPrivate')<s.index('action(physicalMask);')
 assert 'infoSubmittedPrivate=patternMode?0:infoPrivate(infoSubmittedPage,infoData(epoch));' in s

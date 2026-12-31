@@ -11,10 +11,17 @@ static void render(mite::Page page,uint8_t sub,const InfoData& d,const char* nam
  // Two fixed dashed separators and non-reversed page area on every pane.
  assert(f.ink(8,27)&&f.ink(9,27)&&!f.ink(10,27)&&f.ink(8,173)&&!f.ink(10,173));
  assert(!f.ink(105,6)&&!f.ink(131,6));
+ // Compact page fraction slash must not protrude above navigation.
+ for(int y=0;y<6;++y)for(int x=66;x<139;++x)assert(!f.ink(x,y));
  if(!std::strcmp(name,"weather-short")){
-  auto leftInk=[&](int top,int bottom){for(int x=85;x<194;++x)for(int y=top;y<bottom;++y)if(f.ink(x,y))return x;return -1;};
-  assert(leftInk(60,96)==90&&leftInk(100,120)==90); // common optical left edge
-  bool upperUnit=false;for(int y=62;y<78;++y)for(int x=122;x<170;++x)upperUnit|=f.ink(x,y);assert(upperUnit);
+  // Header title/count aligned at common ink floor, number right of icon,
+  // °C upper right and condition lower right occupy a separate column.
+  int right=-1,bottom=-1;for(int y=55;y<120;++y)for(int x=65;x<139;++x)if(f.ink(x,y)){if(x>right)right=x;if(y>bottom)bottom=y;}
+  assert(right==138&&bottom==105);
+  bool upperUnit=false,lowerCondition=false;
+  for(int y=58;y<78;++y)for(int x=144;x<188;++x)upperUnit|=f.ink(x,y);
+  for(int y=89;y<107;++y)for(int x=144;x<188;++x)lowerCondition|=f.ink(x,y);
+  assert(upperUnit&&lowerCondition);
  }
  if(!std::strcmp(name,"weather-empty")){int maxY=-1;for(int y=50;y<100;++y)for(int x=70;x<130;++x)if(f.ink(x,y))maxY=y;assert(maxY>0&&maxY<=86);}
  if(!std::strcmp(name,"calendar-a")){for(int row=0;row<3;++row){int bottom=-1;for(int y=57+38*row;y<89+38*row;++y)for(int x=10;x<74;++x)if(f.ink(x,y))bottom=y;assert(bottom==78+38*row);}}

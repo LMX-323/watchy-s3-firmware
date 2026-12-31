@@ -38,7 +38,7 @@ inline void infoMore(const char* label){
 }
 inline void infoUpdated(uint64_t stamp,int32_t offset){
  char t[32],b[32];infoTime(stamp,offset,t,false);
- if(t[0]){std::snprintf(b,sizeof b,"%s更新",t);watchy::mite_zh::center(b,100,191,watchy::mite_zh::Size::Small,66);}
+ if(t[0]){std::snprintf(b,sizeof b,"%s更新",t);watchy::mite_zh::infoNativeLine(b,sizeof b,60,140,191,watchy::mite_zh::InfoFace::OpticalSmall,watchy::mite_zh::InfoAlign::Center);}
 }
 inline void infoFormat(char* b,size_t n,int v,const char* unit){
  if(v%10==0)std::snprintf(b,n,"%d%s",v/10,unit);else infoDeci(b,n,v,unit);
@@ -93,17 +93,17 @@ inline watchy::mite_zh::RenderReport renderInfo(watchy::mite::Page page,uint8_t 
  infoIcon(icon_up,175,5);right("上页",173,21,sm,142);
  infoIcon(icon_down,175,175);right("下页",173,191,sm,142);
  const char* title=page==Page::InfoWeather?"天气":page==Page::InfoCalendar?"日历":"定位";
- infoNativeLine(title,16,69,106,22,InfoFace::Medium,InfoAlign::Center);
+ infoNativeLine(title,16,66,102,21,InfoFace::OpticalSmall,InfoAlign::Right);
  char b[64],a[32],z[32],stamp[32];
  std::snprintf(b,sizeof b,"%u/3",unsigned(page)-unsigned(Page::InfoWeather)+1);
- infoNativeLine(b,sizeof b,107,134,22,InfoFace::Compact,InfoAlign::Center); // black on white
+ infoNativeLine(b,sizeof b,106,139,21,InfoFace::OpticalSmall,InfoAlign::Left); // black on white
  infoDash(8,27,184);infoDash(8,173,184);
  auto empty=[&](const char* what,const char* why){
-  center("?",100,91,hd,90);center(what,100,122,sm,176);center(why,100,144,sm,176);
+  infoNativeLine("?",16,55,145,91,InfoFace::Large,InfoAlign::Center);center(what,100,122,sm,176);center(why,100,144,sm,176);
  };
  if(page==Page::InfoWeather){
   const auto&w=data.weather;
-  if(!w.stamp){center("?",100,86,hd,90);center("暂无天气",100,116,sm,176);center(w.enabled?"未同步或已过期":"天气同步关闭",100,138,sm,176);}
+  if(!w.stamp){infoNativeLine("?",16,55,145,86,InfoFace::Large,InfoAlign::Center);center("暂无天气",100,116,sm,176);center(w.enabled?"未同步或已过期":"天气同步关闭",100,138,sm,176);}
   else if(calendarPage==2&&w.extended){
    infoMore("概况");left("城市",10,46,sm,80);
    if(w.city&&*w.city)preview(w.city,48,10,64,2,190);else left("--",10,64,sm,190);
@@ -127,14 +127,14 @@ inline watchy::mite_zh::RenderReport renderInfo(watchy::mite::Page page,uint8_t 
    if(w.extended)infoMore("详情");
    if(w.city&&*w.city)preview(w.city,48,12,47,1,190);else left("城市未知",12,47,sm,190);
    std::tm time{};const bool night=infoClock(w.stamp,offset,time)&&(time.tm_hour<6||time.tm_hour>=18);
-   infoWeatherIcon(w.sky,night,27,64);
+   infoWeatherIcon(w.sky,night,24,64);
    std::snprintf(b,sizeof b,"%d",int(w.celsius));
-   const int tempRight=infoNativeLine(b,sizeof b,90,171,95,InfoFace::Temperature,InfoAlign::Left);
-   // Superscript follows the number rather than a fixed column. Align temperature
-   // and condition on the same optical left edge, independent of digit count.
-   infoNativeLine("°C",16,tempRight+3,193,77,InfoFace::Compact,InfoAlign::Left);
-   if(w.condition&&*w.condition)infoNativeLine(w.condition,48,90,192,119,InfoFace::Medium,InfoAlign::Left);
-   else infoNativeLine(infoSky(w.sky),16,90,192,119,InfoFace::Medium,InfoAlign::Left);
+   // Numeric temperature is right-aligned; unit and condition share the
+   // adjacent narrow column, like superscript and lower-right subscript.
+   infoNativeLine(b,sizeof b,65,139,106,InfoFace::WeatherBig,InfoAlign::Right);
+   infoNativeLine("°C",16,144,187,77,InfoFace::Medium,InfoAlign::Left);
+   if(w.condition&&*w.condition)infoNativeLine(w.condition,48,144,187,106,InfoFace::Medium,InfoAlign::Left);
+   else infoNativeLine(infoSky(w.sky),16,144,187,106,InfoFace::Medium,InfoAlign::Left);
    d.drawFastVLine(68,132,37,FOREGROUND_COLOR);d.drawFastVLine(131,132,37,FOREGROUND_COLOR);
    center("温度范围",37,144,sm,62);center("体感温度",100,144,sm,62);center("降水概率",163,144,sm,62);
    if(w.fields&4)std::snprintf(a,sizeof a,"%d",int(w.low)/10);else std::strcpy(a,"--");
@@ -172,12 +172,12 @@ inline watchy::mite_zh::RenderReport renderInfo(watchy::mite::Page page,uint8_t 
     infoTime(e.start,offset,stamp,true);left(stamp,10,85,sm,190);
     infoDash(10,93,180);
     std::snprintf(b,sizeof b,"%lu:%02lu:%02lu",(unsigned long)(e.duration/3600),(unsigned long)(e.duration/60%60),(unsigned long)(e.duration%60));
-    left("时长",10,110,sm,70);right(b,190,110,sm,80);
-    left("地点",10,128,sm,74);if(e.location&&*e.location)preview(e.location,64,82,128,2,190);else right("--",190,128,sm,82);
-    left("日历",10,163,sm,74);if(e.calendar&&*e.calendar)preview(e.calendar,32,82,163,1,190);else right("--",190,163,sm,82);
+    left("时长",10,110,sm,74);left(b,82,110,sm,190);
+    left("地点",10,128,sm,74);if(e.location&&*e.location)preview(e.location,64,82,128,2,190);else left("--",82,128,sm,190);
+    left("日历",10,163,sm,74);if(e.calendar&&*e.calendar)preview(e.calendar,32,82,163,1,190);else left("--",82,163,sm,190);
    }else{
     left("日历",10,48,sm,70);
-    if(e.calendar&&*e.calendar)preview(e.calendar,32,82,48,2,190);else right("--",190,48,sm,82);
+    if(e.calendar&&*e.calendar)preview(e.calendar,32,82,48,2,190);else left("--",82,48,sm,190);
     infoDash(10,72,180);
     left("备注",10,89,sm,74);if(e.notes&&*e.notes)preview(e.notes,64,10,105,4,190);else left("--",10,105,sm,190);
     infoTime(e.received,offset,stamp,true);if(stamp[0]){left("更新",10,167,sm,74);right(stamp,190,167,sm,82);}
