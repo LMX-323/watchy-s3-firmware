@@ -550,6 +550,32 @@ static void testsSettingsFamily(){
 }
 
 
+static void testsInformationFamily(){
+ using S=lab::D67ViewScope;using F=lab::D67ViewFamily;
+ const lab::D67View home{S::Home,0,0},w{S::App,10,0,F::Information},detail{S::App,10,1,F::Information},
+  cal{S::App,11,0,F::Information},loc{S::App,12,0,F::Information},
+  bad{S::App,8,0,F::Information},settings{S::App,9,0,F::Settings};
+ assert(w.sameFamily(cal)&&cal.sameFamily(loc)&&w.sameFamily(detail));
+ assert(!w.sameFamily(bad)&&!w.sameFamily(settings)&&!w.sameFamily(home));
+ Panel p;Frame f{};assert(p.begin());p.partialEnabled(true);
+ assert(p.request(f.data(),false,nullptr,home));finish(p);
+ assert(p.request(f.data(),false,nullptr,w));finish(p);assert(p.fullCount()==2);
+ const lab::D67View pages[]={detail,cal,loc,w};
+ p.io().clock+=Panel::MaxPartialAgeMs+1;
+ for(unsigned i=0;i<280;++i){f.fill(i%2?0x00:0xff);
+  assert(p.request(f.data(),false,nullptr,pages[i%4]));finish(p);
+  assert(p.lastTrace().partial&&p.lastTrace().waveform==0xfc);
+ }
+ assert(p.fullCount()==2);
+ assert(p.request(f.data(),true,nullptr,cal));finish(p);assert(p.fullCount()==3&&!p.lastTrace().partial);
+ assert(p.request(f.data(),false,nullptr,home));finish(p);assert(p.fullCount()==4);
+ assert(p.request(f.data(),false,nullptr,loc));finish(p);assert(p.fullCount()==5);
+ assert(p.request(f.data(),false,nullptr,bad));finish(p);assert(p.fullCount()==6);
+ assert(p.request(f.data(),false,nullptr,w));finish(p);assert(p.fullCount()==7);
+ p.partialEnabled(false);assert(p.request(f.data(),false,nullptr,cal));finish(p);assert(!p.lastTrace().partial);
+ puts("PASS Information family: 280 large partial updates, forced privacy clear, home/app transitions, invalid family ID and disabled partial.");
+}
+
 static void assertCoverage(const Frame& old,const Frame& target,lab::D67Window bound,const lab::D67WritePlan& plan){
  assert(plan.count&&plan.count<=lab::D67WritePlan::MaxWindows&&plan.bytes()<=bound.bytes());
  for(unsigned y=0;y<200;++y)for(unsigned x=0;x<25;++x){
@@ -618,6 +644,7 @@ static void testsTransport(){
 int main(int argc, char **argv) {
   testsTransport();
   testsSettingsFamily();
+  testsInformationFamily();
   testsPagePolicy();
   testsWindows(); testsFirstFull(); testsPartial(); testsPeriodicAndOptIn(); testsRetainedBaselineAndPatterns(); testsFaultsAndWrap();
   puts("6/6 groups PASS: dirty bytes, exact default full, awake two-bank sync and hibernate/reinit, periodic/opt-in/full, C2 disabled and test patterns, BUSY faults and clock wrap.");

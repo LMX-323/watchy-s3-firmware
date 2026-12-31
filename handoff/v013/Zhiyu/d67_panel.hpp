@@ -112,7 +112,7 @@ inline uint32_t d67Crc32(const uint8_t *frame, bool wire=false) {
 // changing app data leave the identity unchanged. Legacy callers retain the
 // conservative watchface guardrails by default.
 enum class D67ViewScope : uint8_t { Legacy, Home, App, Pattern };
-enum class D67ViewFamily : uint8_t { None, Settings };
+enum class D67ViewFamily : uint8_t { None, Settings, Information };
 struct D67View {
   D67ViewScope scope;
   uint8_t page, subpage;
@@ -124,10 +124,11 @@ struct D67View {
     return scope==other.scope && page==other.page && subpage==other.subpage && family==other.family;
   }
   bool sameFamily(const D67View &other) const {
-    // Default-deny: only an explicitly classified Settings family may retain
-    // the optical baseline across subpages. Scope and actual app must match.
-    return scope==D67ViewScope::App && other.scope==scope && page==other.page &&
-      family==D67ViewFamily::Settings && other.family==family;
+    // Default-deny. Settings retains only its own page; Information explicitly
+    // admits the three stable information page IDs (10..12) and no other app.
+    if(scope!=D67ViewScope::App||other.scope!=scope||family!=other.family)return false;
+    if(family==D67ViewFamily::Settings)return page==other.page;
+    return family==D67ViewFamily::Information&&page>=10&&page<=12&&other.page>=10&&other.page<=12;
   }
 };
 

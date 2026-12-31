@@ -19,6 +19,8 @@ def patch_entry(path: Path):
 #ifdef WATCHY_DISPLAY_SETTINGS
   if(page==mite::Page::Settings)subpage='''+settings+''';
 #endif
+  // Information uses one optical family, but actual page and subpage remain in trace.
+  if(infoPage(page))return {D67ViewScope::App,uint8_t(page),nav.state().calendarPage,D67ViewFamily::Information};
   return {page==mite::Page::Home?D67ViewScope::Home:D67ViewScope::App,
           uint8_t(page),subpage,page==mite::Page::Settings?D67ViewFamily::Settings:D67ViewFamily::None};
 }

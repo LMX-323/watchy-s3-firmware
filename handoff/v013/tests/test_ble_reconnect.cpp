@@ -59,7 +59,15 @@ int main(){
   assert(box.startSession(true));assert(source(1,1)==wb::Result::Accepted&&box.nextRequest(1000,r)&&r.size==6);
   // Payload capacity and target-independent static budgets. Old 96-byte
   // ANCS struct budget was 2KiB; 8x128 extra bytes +96 response are intentional.
+  // With PR11 Shortcuts the ordinary expanded ANCS object includes the
+  // bounded weather/calendar/location packet. Keep the tighter legacy limit
+  // for the standalone privacy overlay, and match test_shortcut_sync's
+  // existing 4096-byte limit for the combined build.
+#if defined(WATCHY_SHORTCUT_SYNC) && WATCHY_SHORTCUT_SYNC
+  static_assert(sizeof(wb::Ancs)<=4096,"combined ANCS/shortcut fixed object budget");
+#else
   static_assert(sizeof(wb::Ancs)<=2700,"expanded ANCS fixed object budget");
+#endif
   static_assert(sizeof(wb::Note)<=248,"eight note record budget");
   static_assert(sizeof(wb::TaskInbox)<256,"original task inbox budget");
   static_assert(sizeof(BleReconnect)<=16,"reconnect scheduler budget");
