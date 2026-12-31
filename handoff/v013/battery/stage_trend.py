@@ -38,6 +38,10 @@ def patch_entry(path):
  uint32_t trendElapsed(){return uint32_t(millis()-trendBootMs)/1000;}
  void trendClear(){trendSession={};trendStopping=false;trendEndReason=0;}
  void trendLatch(){trendStopCookie=0x54535450u;trendStopCheck=~trendStopCookie;trendHung=true;trendClear();}''')
+ # Do not resume prior legacy persistence when entering this profile. Its RTC data
+ # remains available for explicit export; no boot-time legacy file writes.
+ start=s.index('bool persistSync(){');end=s.index(' void persistOrStop(){',start)
+ s=s[:start]+'bool persistSync(){return true;} // no legacy writes in trend profile\n'+s[end:]
  edit('void restoreBatLog(){','''void restoreBatLog(){
  const auto resetTrend=esp_reset_reason();const uint32_t nowTrend=uint32_t(sleep.epoch());trendBootMs=millis();trendBootWall=nowTrend;
  if(trendStopCookie==0x54535450u&&trendStopCheck==~trendStopCookie&&resetTrend!=ESP_RST_POWERON&&!(resetTrend==ESP_RST_DEEPSLEEP&&esp_sleep_get_wakeup_cause()==ESP_SLEEP_WAKEUP_EXT1)){trendLatch();}
