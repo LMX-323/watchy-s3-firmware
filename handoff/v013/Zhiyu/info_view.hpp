@@ -93,17 +93,17 @@ inline watchy::mite_zh::RenderReport renderInfo(watchy::mite::Page page,uint8_t 
  infoIcon(icon_up,175,5);right("上页",173,21,sm,142);
  infoIcon(icon_down,175,175);right("下页",173,191,sm,142);
  const char* title=page==Page::InfoWeather?"天气":page==Page::InfoCalendar?"日历":"定位";
- infoCenterDynamic(title,16,87,21,36,1);
+ infoNativeLine(title,16,69,106,22,InfoFace::Medium,InfoAlign::Center);
  char b[64],a[32],z[32],stamp[32];
  std::snprintf(b,sizeof b,"%u/3",unsigned(page)-unsigned(Page::InfoWeather)+1);
- center(b,119,21,sm,28); // deliberately black on white, never reverse
+ infoNativeLine(b,sizeof b,107,134,22,InfoFace::Compact,InfoAlign::Center); // black on white
  infoDash(8,27,184);infoDash(8,173,184);
  auto empty=[&](const char* what,const char* why){
   center("?",100,91,hd,90);center(what,100,122,sm,176);center(why,100,144,sm,176);
  };
  if(page==Page::InfoWeather){
   const auto&w=data.weather;
-  if(!w.stamp)empty("暂无天气",w.enabled?"未同步或已过期":"天气同步关闭");
+  if(!w.stamp){center("?",100,86,hd,90);center("暂无天气",100,116,sm,176);center(w.enabled?"未同步或已过期":"天气同步关闭",100,138,sm,176);}
   else if(calendarPage==2&&w.extended){
    infoMore("概况");left("城市",10,46,sm,80);
    if(w.city&&*w.city)preview(w.city,48,10,64,2,190);else left("--",10,64,sm,190);
@@ -127,18 +127,21 @@ inline watchy::mite_zh::RenderReport renderInfo(watchy::mite::Page page,uint8_t 
    if(w.extended)infoMore("详情");
    if(w.city&&*w.city)preview(w.city,48,12,47,1,190);else left("城市未知",12,47,sm,190);
    std::tm time{};const bool night=infoClock(w.stamp,offset,time)&&(time.tm_hour<6||time.tm_hour>=18);
-   infoWeatherIcon(w.sky,night,28,57);
+   infoWeatherIcon(w.sky,night,27,64);
    std::snprintf(b,sizeof b,"%d",int(w.celsius));
-   center(b,121,99,Size::Numeric,75);left("°C",161,87,sm,193);
-   if(w.condition&&*w.condition)infoCenterDynamic(w.condition,48,142,119,94,1);
-   else infoCenterDynamic(infoSky(w.sky),16,142,119,94,1);
+   const int tempRight=infoNativeLine(b,sizeof b,90,171,95,InfoFace::Temperature,InfoAlign::Left);
+   // Superscript follows the number rather than a fixed column. Align temperature
+   // and condition on the same optical left edge, independent of digit count.
+   infoNativeLine("°C",16,tempRight+3,193,77,InfoFace::Compact,InfoAlign::Left);
+   if(w.condition&&*w.condition)infoNativeLine(w.condition,48,90,192,119,InfoFace::Medium,InfoAlign::Left);
+   else infoNativeLine(infoSky(w.sky),16,90,192,119,InfoFace::Medium,InfoAlign::Left);
    d.drawFastVLine(68,132,37,FOREGROUND_COLOR);d.drawFastVLine(131,132,37,FOREGROUND_COLOR);
    center("温度范围",37,144,sm,62);center("体感温度",100,144,sm,62);center("降水概率",163,144,sm,62);
    if(w.fields&4)std::snprintf(a,sizeof a,"%d",int(w.low)/10);else std::strcpy(a,"--");
    if(w.fields&2)std::snprintf(z,sizeof z,"%d",int(w.high)/10);else std::strcpy(z,"--");
-   std::snprintf(b,sizeof b,"%s~%s°C",a,z);infoCenterDynamic(b,sizeof b,37,166,62,2);
-   infoField(b,sizeof b,w,1,w.feels,"°C");infoCenterDynamic(b,sizeof b,100,166,62,2);
-   infoField(b,sizeof b,w,16,w.rain,"%");infoCenterDynamic(b,sizeof b,163,166,62,2);
+   std::snprintf(b,sizeof b,"%s~%s°C",a,z);infoNativeLine(b,sizeof b,8,65,166,InfoFace::Compact,InfoAlign::Center);
+   infoField(b,sizeof b,w,1,w.feels,"°C");infoNativeLine(b,sizeof b,72,128,166,InfoFace::Compact,InfoAlign::Center);
+   infoField(b,sizeof b,w,16,w.rain,"%");infoNativeLine(b,sizeof b,135,191,166,InfoFace::Compact,InfoAlign::Center);
    infoUpdated(w.stamp,offset);
   }
  }else if(page==Page::InfoCalendar){
@@ -154,10 +157,10 @@ inline watchy::mite_zh::RenderReport renderInfo(watchy::mite::Page page,uint8_t 
    std::snprintf(b,sizeof b,"%u/%u",sub+1,listPages);center(b,100,191,sm,54);
    d.drawFastVLine(77,57,108,FOREGROUND_COLOR);
    for(unsigned i=first;i<count&&i<first+3;++i){const auto&e=data.events[i];const int y=57+38*(i-first);
-    infoTime(e.start,offset,stamp,false);left(stamp,10,y+20,hd,75);
+    infoTime(e.start,offset,stamp,false);infoNativeLine(stamp,sizeof stamp,10,74,y+22,InfoFace::Large,InfoAlign::Left);
     if(!oneDay){std::tm tm{};if(infoClock(e.start,offset,tm)){std::snprintf(b,sizeof b,"%02u/%02u",unsigned(tm.tm_mon+1),unsigned(tm.tm_mday));left(b,12,y+32,sm,75);}}
     if(e.title&&*e.title)preview(e.title,64,83,y+14,1,190);else left("无标题",83,y+14,sm,190);
-    std::snprintf(b,sizeof b,"%lu min",(unsigned long)(e.duration/60));left(b,83,y+30,sm,190);
+    std::snprintf(b,sizeof b,"%lu 分钟",(unsigned long)(e.duration/60));left(b,83,y+30,sm,190);
     if(i+1<count&&i<first+2)infoDash(10,y+34,178);
    }
   }else{
@@ -165,7 +168,7 @@ inline watchy::mite_zh::RenderReport renderInfo(watchy::mite::Page page,uint8_t 
    infoMore(sub+1==total?"列表":part?"下一项":"备注");
    std::snprintf(b,sizeof b,"%u/%u",entry+1,count);center(b,100,191,sm,54);
    if(!part){
-    if(e.title&&*e.title){size_t n=0;while(n<64&&e.title[n])++n;if(previewLineEnd(e.title,64,0,88)==n)infoCenterDynamic(e.title,64,100,64,176,2);else preview(e.title,64,10,50,2,190);}else left("无标题",10,50,sm,190);
+    if(e.title&&*e.title){size_t n=0;while(n<64&&e.title[n])++n;if(previewLineEnd(e.title,64,0,88)==n)infoNativeLine(e.title,64,10,190,64,InfoFace::Large,InfoAlign::Left);else preview(e.title,64,10,50,2,190);}else left("无标题",10,50,sm,190);
     infoTime(e.start,offset,stamp,true);left(stamp,10,85,sm,190);
     infoDash(10,93,180);
     std::snprintf(b,sizeof b,"%lu:%02lu:%02lu",(unsigned long)(e.duration/3600),(unsigned long)(e.duration/60%60),(unsigned long)(e.duration%60));
@@ -184,10 +187,10 @@ inline watchy::mite_zh::RenderReport renderInfo(watchy::mite::Page page,uint8_t 
   const auto& l=data.location;
   if(!l.stamp)empty("暂无位置",data.privateEnabled?"未同步或已过期":"同步数据关闭");
   else{
-   if(l.city&&*l.city){size_t n=0;while(n<48&&l.city[n])++n;if(previewLineEnd(l.city,48,0,176)<n)preview(l.city,48,12,73,2,188);else infoCenterDynamic(l.city,48,100,88,176,3);}else center("城市未知",100,88,sm,176);
-   left("纬度",16,124,sm,69);infoCoord(b,sizeof b,l.lat);std::strcat(b,"°");right(b,185,124,sm,76);
+   if(l.city&&*l.city){size_t n=0;while(n<48&&l.city[n])++n;if(previewLineEnd(l.city,48,0,176)<n)preview(l.city,48,12,73,2,188);else infoNativeLine(l.city,48,12,188,88,InfoFace::Large,InfoAlign::Center);}else center("城市未知",100,88,sm,176);
+   left("纬度",16,124,sm,69);infoCoord(b,sizeof b,l.lat);std::strcat(b,"°");infoNativeLine(b,sizeof b,70,185,124,InfoFace::Medium,InfoAlign::Right);
    infoDash(12,134,176);
-   left("经度",16,154,sm,69);infoCoord(b,sizeof b,l.lon);std::strcat(b,"°");right(b,185,154,sm,76);
+   left("经度",16,154,sm,69);infoCoord(b,sizeof b,l.lon);std::strcat(b,"°");infoNativeLine(b,sizeof b,70,185,154,InfoFace::Medium,InfoAlign::Right);
    infoUpdated(l.stamp,offset);
   }
  }
