@@ -48,3 +48,12 @@
 ## 回归
 
 云端严格主机测试：旧 CRC、TF底层读写故障、完整模式保护与时限；新增 `test_battery_trend.cpp` 原始探测/字节CRC/4095+3134保留/脱离饱和/跨深睡时限；`test_battery_tf_auth.cpp` 单独授权门槛；`test_battrend_analyze.py` 损坏恢复、饱和分析。构建用 `g++ -std=c++17 -Wall -Wextra -Werror -I Zhiyu`；TF模拟附 `-I tests/tf_stubs`，旧TF故障注入另加 `-Wl,--wrap=read,--wrap=write,--wrap=fsync`。新 staging composition fixture 检查前置声明及实际 overlay 注入。真实 Arduino target 编译须由本地冻结工具链完成，未操作设备/TF、未刷机；不能将主机通过当现场证据。六组旧本地回归原样保留，建议本地完整重跑。新profile禁用旧legacy持久化自动同步（保留RTC旧记录供用户明确导出/清除，不自动写入旧文件）；旧 PR12 其他 profile 中 legacy ARM 的同步预分配/短日志同步路径仍有底层I/O卡死待实证限制；本趋势profile的新TF验证/Begin/Row/End使用独立worker及监督期限，但不能用软件期限证明物理硬件安全，也不能将TF写证明当作完整放电平台证明。
+
+
+### 独立验收反馈修复
+
+Begin 建档任务有独立代次取消锁：无论仍pending或已成功但主循环尚未消费，STOP/任意键先保留首次原因与时间；成功仅异步尝试写取消End，绝不打印ARMED或采样，失败/超时只保留可能有效的前缀且不自动重启。首次采样前也独立记录已观察USB离线状态（纳入RTC校验）；只有本次本地USB ARM后观察离线才置位，可信深睡需保留该状态，唤醒时暂未枚举不重新授予授权，已离线后任何正向host连接观察保守终止。底层瞬态未被主循环观察的连接无法保证检测。Row在途重连先锁存停止，完成后仅写End，不采新样本。原首点120秒/总900秒不变。
+
+PROBE/TEST要求实际Home、sleep.enabled与健康帧；PROBE/CHECK成功需同一不中断USB会话，ARM消耗本次证明，断连/新probe/unmount/重新测试即失效。负载、时钟及总期限分别记录原因。TF测试、趋势读写/导出显式检查POSIX close，库的卸载API本身无可核验返回值；旧legacy EXPORT在趋势profile走独立只读文件句柄+12s worker，其他旧profile采用O_RDONLY但同步I/O阻塞仍待实证。USB及离线输出拒绝间隔小于配置值的CRC正确记录，标注异常有效前缀，不能称正常closed。
+
+`python tests/test_trend_entry.py` 用真实生成的 trendStop、trendService、STOP/键入口编译host mock，注入pending、完成未消费、失败、超时、首点前重连、Row在途重连、可信deep恢复等场景；无设备或TF操作。

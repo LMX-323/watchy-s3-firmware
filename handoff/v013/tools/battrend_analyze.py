@@ -28,6 +28,7 @@ def parse(data):
         epoch,elapsed,seq2,*adc=struct.unpack_from('<II7H',q)
         if seq2!=len(rows)+1 or elapsed!=epoch-meta['epoch'] or elapsed<0 or elapsed>=meta['duration_s'] or (rows and elapsed<=previous) or len(rows)>=meta['sample_capacity']:
             state='invalid-sequence';break
+        if rows and elapsed-previous<meta['interval_min']*60:state='invalid-interval';break
         previous=elapsed;flags=q[22];charge=struct.unpack_from('<b',q,23)[0];cell=struct.unpack_from('<H',q,24)[0];awake,deep,owner=struct.unpack_from('<IIH',q,26);usb,quality=q[36:38]
         raw_min,raw_med,raw_max,mv_min,mv_med,mv_max=adc
         rows.append(dict(epoch=epoch,elapsed_s=elapsed,sequence=seq2,raw_min=raw_min,raw_med=raw_med,raw_max=raw_max,mv_min=mv_min,mv_med=mv_med,mv_max=mv_max,flags=flags,raw_valid=bool(flags&2),mv_valid=bool(flags&1),rail_suspect=bool(flags&4),high_saturated=bool(flags&2) and raw_med>=4090 and raw_med<=4095,charge_level=charge,charge_known=bool(flags&8),charging=bool(flags&16) if flags&8 else None,cell_mv=cell if cell and flags&64 and not flags&4 else None,awake_s=awake,deep_window_s=deep,owner_mask=owner,usb=usb,quality=QUALITY.get(quality,'unknown'),crc32=f'{checksum:08x}'))
@@ -56,3 +57,4 @@ def main():
         with args.csv.open('x',newline='',encoding='utf-8') as f:
             if rows:w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
 if __name__=='__main__':main()
+

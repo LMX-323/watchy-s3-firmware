@@ -41,7 +41,7 @@ def patch_entry(path):
    if(!strncmp(b,"BAT LOG PERSIST EXPORT ",23)){
      if(batteryLog.active()){Serial.println("BAT PERSIST STOP first");return;}
      char*end=nullptr;unsigned long epoch=strtoul(b+23,&end,10);if(!end||*end||epoch<1700000000u||epoch>UINT32_MAX){Serial.println("BAT PERSIST invalid epoch");return;}
-     batpersist::FileIO io;if(!io.openFile(uint32_t(epoch),false)){Serial.println("BAT PERSIST unavailable");return;}
+     batpersist::FileIO io;if(!io.openFile(uint32_t(epoch),false,batpersist::FileKind::Legacy,true)){Serial.println("BAT PERSIST unavailable");return;}
      batpersist::Log<batpersist::FileIO> log(io);auto status=log.scan();Serial.printf("BATPERSIST_BEGIN state=%u rows=%u\\n",unsigned(status),unsigned(log.count()));
      uint8_t p[batpersist::Slot];for(size_t i=0;i<log.count();i++){if(!log.read(i,p))break;for(unsigned char c:p)Serial.printf("%02x",unsigned(c));Serial.println();}Serial.println("BATPERSIST_END");return;
    }
@@ -61,4 +61,5 @@ def patch_entry(path):
  edit('if(!batteryLog.active())batteryLog.clear();','if(!batteryLog.active()){batFileEpoch=batFileCheck=0;batteryLog.clear();}')
  edit('if(mask&&batteryLog.active())batteryLog.stop(batlog::End::User,sleep.epoch());','if(mask&&batteryLog.active()){batteryLog.stop(batlog::End::User,sleep.epoch());persistOrStop();}')
  path.write_text(s)
+
 

@@ -67,12 +67,13 @@ class FileIO {
      if(!sync())return false;}
    struct stat st{};return fstat(fd_,&st)==0&&S_ISREG(st.st_mode)&&size_t(st.st_size)==Bytes;
  }
- void closeFile(){if(fd_>=0){::close(fd_);fd_=-1;}if(mounted_){if(tf_)SD_MMC.end();else FFat.end();mounted_=false;tf_=false;}}
+ bool closeFile(){bool ok=true;if(fd_>=0){ok=::close(fd_)==0;fd_=-1;}if(mounted_){if(tf_)SD_MMC.end();else FFat.end();mounted_=false;tf_=false;}return ok;}
  bool present()const{return !tf_||(SD_MMC.cardType()!=CARD_NONE&&SD_MMC.cardSize()==expected_);}
  bool read(size_t p,uint8_t*b,size_t n){return present()&&fd_>=0&&p+n<=Bytes&&lseek(fd_,p,SEEK_SET)==off_t(p)&&::read(fd_,b,n)==ssize_t(n);}
  bool write(size_t p,const uint8_t*b,size_t n){return present()&&fd_>=0&&p+n<=Bytes&&lseek(fd_,p,SEEK_SET)==off_t(p)&&::write(fd_,b,n)==ssize_t(n);}
  bool sync(){return present()&&fd_>=0&&fsync(fd_)==0;}
 };
 }}
+
 
 
