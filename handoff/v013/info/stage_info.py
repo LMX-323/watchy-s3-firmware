@@ -36,6 +36,9 @@ def install(src):
  edit(v,'    if(before.focus!=after.focus','    if(before.calendarPage!=after.calendarPage)return out(intent,Action::InfoMore);\n    if(before.focus!=after.focus')
  edit(zh,'case Action::ShortcutNote:return "通知";', 'case Action::ShortcutInfo:return "信息";case Action::InfoMore:return "更多";case Action::ShortcutNote:return "通知";')
  edit(zh,'case Action::ShortcutNote:return shortcut_notes;', 'case Action::ShortcutInfo:return shortcut_task;case Action::InfoMore:return icon_down;case Action::ShortcutNote:return shortcut_notes;')
+ # Reuse the pinned small bitmap glyphs for bounded centered/scaled dynamic text.
+ edit('ui/mite_theme_zh/zh_text.hpp','size_t previewLineEnd(',"void infoCenterDynamic(const char* p,size_t cap,int cx,int baseline,int box,unsigned requestedScale)noexcept;\nsize_t previewLineEnd(")
+ edit('ui/mite_theme_zh/zh_text.cpp','size_t previewLineEnd(',"\n// Scale the existing one-bit small glyphs, keeping text bounded and no\n// allocation. Unsupported dynamic glyphs use the normal fallback.\nvoid infoCenterDynamic(const char* p,size_t cap,int cx,int baseline,int box,unsigned requestedScale)noexcept{\n if(!p||!cap||box<=0||cx-box/2<0||cx+(box+1)/2>200)return;\n size_t n=0;while(n<cap&&p[n])++n;\n int w=width(p,n,Size::Small);unsigned scale=requestedScale>4?4:requestedScale;\n if(!scale)scale=1;while(scale>1&&w*int(scale)>box)--scale;\n if(w*int(scale)>box){\n  int used=0;size_t end=0;\n  for(size_t i=0;i<n;){const auto cp=safe(rune(reinterpret_cast<const uint8_t*>(p),n,i));if(!cp){end=i;continue;}\n   const auto a=item(Size::Small,cp,false,true);if(a.g&&used+a.g->advance>box)break;\n   if(a.g)used+=a.g->advance;end=i;\n  }n=end;w=used;\n }\n int x=cx-w*int(scale)/2;const bool mixed=cjkRow(p,n,Size::Small);\n for(size_t i=0;i<n;){const auto cp=safe(rune(reinterpret_cast<const uint8_t*>(p),n,i));if(!cp)continue;\n  const auto a=item(Size::Small,cp,true,true);if(!a.g)continue;const auto& g=*a.g;\n  const int l=x+g.left*int(scale),t=baseline+(g.top+opticalY(cp,Size::Small,mixed))*int(scale);\n  if(g.width&&(l<0||t<0||l+int(g.width*scale)>200||t+int(g.height*scale)>200)){++stats.clipped;return;}\n  const unsigned stride=(g.width+7u)/8u;\n  for(unsigned y=0;y<g.height;++y)for(unsigned z=0;z<g.width;++z)\n   if(a.b[g.offset+y*stride+z/8]&(0x80u>>(z%8)))mDisplay.fillRect(l+z*scale,t+y*scale,scale,scale,FOREGROUND_COLOR);\n  x+=g.advance*scale;\n }\n}\n\nsize_t previewLineEnd(")
  # Native pixel font already contains every static label in Small/Body.
  return ' -DWATCHY_INFO_UI=1'
 
@@ -65,6 +68,7 @@ def patch_entry(path:Path):
 }
 // Track only whether a submitted frame displayed sensitive information, never text.
 uint8_t infoSubmittedPrivate=0;
+uint8_t infoFamilyHistory[3]={};
 #ifdef WATCHY_SHORTCUT_SYNC
 uint32_t infoSubmittedLink=0,infoSubmittedGeneration=0;
 #endif
@@ -76,15 +80,19 @@ void tick(){''')
  edit('  action(physicalMask);','''  // No autonomous wake or radio start: snapshot only while awake and existing
   // minute/user-driven drawing. Expiry/removal of visible private details is
   // the one safety exception; full erase only on loss of displayed data.
-  const auto dataBeforeKeys=(infoPage(nav.state().page)||infoSubmittedPrivate||physicalMask==4)?infoData(epoch):InfoData{};
+  const bool infoHistory=infoFamilyHistory[0]||infoFamilyHistory[1]||infoFamilyHistory[2];
+  const auto dataBeforeKeys=(infoPage(nav.state().page)||infoSubmittedPrivate||infoHistory||physicalMask==4)?infoData(epoch):InfoData{};
   peripherals.infoCalendarCount=dataBeforeKeys.count;
   peripherals.infoWeatherDetail=dataBeforeKeys.weather.extended;
-  if(infoPage(infoSubmittedPage)&&infoSubmittedPrivate&&(infoSubmittedPrivate>infoPrivate(infoSubmittedPage,dataBeforeKeys)
+  if(infoHistory&&(infoFamilyHistory[0]>infoPrivate(watchy::mite::Page::InfoWeather,dataBeforeKeys)||
+      infoFamilyHistory[1]>infoPrivate(watchy::mite::Page::InfoCalendar,dataBeforeKeys)||
+      infoFamilyHistory[2]>infoPrivate(watchy::mite::Page::InfoLocation,dataBeforeKeys)||
+      (infoPage(infoSubmittedPage)&&infoSubmittedPrivate>infoPrivate(infoSubmittedPage,dataBeforeKeys))
 #ifdef WATCHY_SHORTCUT_SYNC
       ||!shortcutUiReady||infoSubmittedLink!=shortcutUiEpoch||infoSubmittedGeneration!=shortcutUiGeneration
 #endif
       )){
-    dirty=forceFull=true;infoSubmittedPrivate=0;
+    dirty=forceFull=true; // retain history until a full target refresh has been accepted
   }
   action(physicalMask);''')
  edit('      else if(nav.state().page==mite::Page::Settings)','''      else if(infoPage(mite::displayPage(nav.state(),peripherals)))
@@ -92,6 +100,8 @@ void tick(){''')
       else if(nav.state().page==mite::Page::Settings)''')
  edit('        ++drawnRevision;submittedEpoch=epoch;','''        infoSubmittedPage=mite::displayPage(nav.state(),peripherals);
         infoSubmittedPrivate=patternMode?0:infoPrivate(infoSubmittedPage,infoData(epoch));
+        if((panel.busy()&&!panel.lastTrace().partial)||!infoPage(infoSubmittedPage)||patternMode){for(auto& count:infoFamilyHistory)count=0;}
+        if(infoPage(infoSubmittedPage)&&infoSubmittedPrivate){auto& count=infoFamilyHistory[uint8_t(infoSubmittedPage)-uint8_t(watchy::mite::Page::InfoWeather)];if(infoSubmittedPrivate>count)count=infoSubmittedPrivate;}
 #ifdef WATCHY_SHORTCUT_SYNC
         infoSubmittedLink=shortcutUiEpoch;infoSubmittedGeneration=shortcutUiGeneration;
 #endif
