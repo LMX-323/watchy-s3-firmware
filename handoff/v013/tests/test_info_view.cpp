@@ -12,7 +12,7 @@ static void render(mite::Page page,uint8_t sub,const InfoData& d,const char* nam
  assert(f.ink(8,27)&&f.ink(9,27)&&!f.ink(10,27)&&f.ink(8,173)&&!f.ink(10,173));
  assert(!f.ink(105,6)&&!f.ink(131,6));
  // Compact page fraction slash must not protrude above navigation.
- for(int y=0;y<6;++y)for(int x=66;x<139;++x)assert(!f.ink(x,y));
+ for(int y=0;y<9;++y)for(int x=66;x<139;++x)assert(!f.ink(x,y));
  if(!std::strcmp(name,"weather-short")){
   // Header title/count aligned at common ink floor, number right of icon,
   // °C upper right and condition lower right occupy a separate column.
