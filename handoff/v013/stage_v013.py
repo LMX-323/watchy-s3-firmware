@@ -121,6 +121,9 @@ patch_power_entry(target/'Zhiyu.ino')
 if args.health_runtime:
     from health.stage_health import patch_frame_service
     patch_frame_service(target/'Zhiyu.ino')
+    if args.ppg_capture:
+        from health.stage_health import patch_capture_offline
+        patch_capture_offline(target/'Zhiyu.ino')
 
 link_flags=(args.work/'wifi_link_flags.txt').read_text(encoding='utf-8') if args.wifi_runtime else '-Wl,--wrap=nvs_flash_init'
 (args.work/'link_flags.txt').write_text(link_flags,encoding='utf-8')

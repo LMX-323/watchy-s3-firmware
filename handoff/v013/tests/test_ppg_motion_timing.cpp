@@ -160,6 +160,26 @@ void frameDeferral(){
 }
 }
 #ifdef WATCHY_PPG_CAPTURE
+void offlineMotionCapture(){
+ using namespace lab::ppgcap;
+ Rig x;assert(x.run.capture().armOffline(Label::Wrist,0,true,true));
+ x.run.captureService(0,false);x.start();
+ for(unsigned t=5;t<=16000&&x.run.active();t+=5){
+  x.run.captureService(t,false);x.at(t);x.run.captureService(t,false);
+ }
+ auto& c=x.run.capture();assert(x.valid()&&c.state()==State::Ready&&c.meta().shutdownVerified);x.stopped();
+ const auto& m=c.motionMeta();
+ assert(m.count==x.run.diagnostics().motionSamples&&m.count>250&&m.count<350&&m.duplicate>0&&!m.truncated);
+ assert(c.beginExport(mockMs,true,true)&&c.beginMotionExport(mockMs,true,true));
+ MotionRow r{},prev{};for(unsigned i=0;i<m.count;++i){
+  assert(c.motionRow(uint16_t(i),r,mockMs,true,true));
+  assert(r.x==0&&r.y==0&&r.z>=995&&r.z<=1005);
+  if(i)assert(r.sampleMs>prev.sampleMs&&r.pollMs>=prev.pollMs);
+  prev=r;
+ }
+ c.service(mockMs+1,false);assert(c.state()==State::Off&&c.motionMeta().count==0);
+ puts("PASS offline motion: actual unique 25Hz BMA owner samples with relative observed clock, cached duplicates excluded, terminal export then detach wipe");
+}
 void partialFifoCapture(){
  using namespace lab::ppgcap;
  Rig x;assert(x.run.capture().arm(Label::Wrist,0,true,true));x.start();x.repeat(4500,5);
@@ -175,6 +195,6 @@ void partialFifoCapture(){
 #endif
 int main(){gateEquivalence();cadence();timingCases();strictRejections();frameDeferral();
 #ifdef WATCHY_PPG_CAPTURE
- partialFifoCapture();
+ partialFifoCapture();offlineMotionCapture();
 #endif
 }

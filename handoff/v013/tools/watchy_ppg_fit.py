@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 from zipfile import ZipFile
 
-from watchy_ppg_capture import (validate, CaptureError, LABELS, MOTION_VALID, STEADY, CONTACT, COMPLETE, FLUSH, WARMING, ADMITTED, QUIET)
+from watchy_ppg_capture import (validate, validate_motion, CaptureError, LABELS, MOTION_VALID, STEADY, CONTACT, COMPLETE, FLUSH, WARMING, ADMITTED, QUIET)
 
 SAMPLES=500
 HZ=50 # device register-derived nominal rate; no precise per-pair timestamp implied
@@ -20,13 +20,16 @@ NEGATIVE={"no_contact","motion","cancel"}
 
 
 def read_capture(path):
-    if path.stat().st_size>500000:
+    if path.stat().st_size>650000:
         raise CaptureError("capture file exceeds bounded size")
     obj=json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(obj,dict) or set(obj)!={"metadata","rows"}:
+    if not isinstance(obj,dict) or set(obj) not in ({"metadata","rows"},{"metadata","rows","motion"}):
         raise CaptureError("unsupported capture file")
     validate(obj["metadata"],obj["rows"])
-    return obj["metadata"],obj["rows"]
+    motion=obj.get("motion")
+    if "motion" in obj:
+        validate_motion(motion,obj["metadata"]["elapsed_ms"])
+    return obj["metadata"],obj["rows"],motion
 
 
 def timed(window):
@@ -189,7 +192,7 @@ POLICIES=tuple(itertools.product((.04,.06,.08,.10),(.0005,.001,.0015),(.66,.80,.
 def analyze(paths,reference,executable):
     trials=[];summaries=[]
     for path in paths:
-        meta,rows=read_capture(path)
+        meta,rows,motion=read_capture(path)
         first,first_reason=first_window(meta,rows); actual,actual_reason=actual_window(meta,rows)
         # Exact estimators receive only genuinely contiguous 500-pair windows.
         # Counterfactual motion-anchor quiet history is not complete; report
@@ -202,7 +205,13 @@ def analyze(paths,reference,executable):
         local_ref=reference.get(path.name)
         feature=fit_features(first)
         trials.append((LABELS[meta["label"]],local_ref,feature))
-        summaries.append({"file":path.name,"label":LABELS[meta["label"]],"firmware_failure":meta["failure"],
+        # No interpolation or motion-based estimation here. Preserve separately
+        # observed clocks and expose coverage/truncation for a future fit.
+        motion_summary=None
+        if motion is not None:
+            motion_summary=dict(motion["metadata"])
+            motion_summary["first_window_observed_overlap"]=sum(first[0]["poll_ms"]<=r["sample_ms"]<=first[-1]["poll_ms"] for r in motion["rows"]) if first else None
+        summaries.append({"file":path.name,"label":LABELS[meta["label"]],"firmware_failure":meta["failure"],"motion_observations":motion_summary,
                           "baseline_window":first_reason,"baseline_vs_pr14_strict_on_first":baseline,
                           "actual_window":actual_reason,"actual_strict":actual_strict,"actual_manual":actual_manual,
                           "exact_replay_agrees_with_terminal":actual_agrees,

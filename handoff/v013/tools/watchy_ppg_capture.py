@@ -9,6 +9,9 @@ import time
 
 META_FIELDS = ("schema","count","label","elapsed_ms","accepted","longest","resets","bpm","ratio_milli","failure","quality","stage","timing","settling_restarts","quiet","truncated","shutdown_verified")
 ROW_FIELDS = ("index","red","ir","poll_ms","segment","position","batch_index","batch_size","adc","flags")
+MOTION_META_FIELDS = ("schema","count","missing","invalid_time","duplicate","nonmonotonic","gaps","max_gap_ms","truncated")
+MOTION_ROW_FIELDS = ("index","x_mg","y_mg","z_mg","sample_ms","poll_ms")
+MOTION_CAPACITY = 512
 LABELS = {1:"wrist",2:"fingertip",3:"no_contact",4:"motion",5:"cancel"}
 MOTION_VALID, STEADY, FLUSH, WARMING, CONTACT, COMPLETE, ADMITTED, QUIET = (1,2,4,8,16,32,64,128)
 CAPACITY = 1024
@@ -84,6 +87,46 @@ def validate(meta, rows):
         raise CaptureError("admitted count mismatch")
 
 
+def parse_motion_row(line):
+    prefix="PPGCAP MOTROW "
+    if not line.startswith(prefix):
+        raise CaptureError("unexpected motion row")
+    parts=line[len(prefix):].split(",")
+    if len(parts)!=len(MOTION_ROW_FIELDS):
+        raise CaptureError("invalid motion row length")
+    for i,v in enumerate(parts):
+        magnitude=v[1:] if i in (1,2,3) and v.startswith("-") else v
+        if not magnitude.isascii() or not magnitude.isdigit() or len(magnitude)>10:
+            raise CaptureError("invalid motion row field")
+    return dict(zip(MOTION_ROW_FIELDS,map(int,parts)))
+
+
+def validate_motion(motion, elapsed):
+    if not isinstance(motion,dict) or set(motion)!={"metadata","rows"}:
+        raise CaptureError("invalid motion extension")
+    meta,rows=motion["metadata"],motion["rows"]
+    if not isinstance(meta,dict) or not isinstance(rows,list) or set(meta)!=set(MOTION_META_FIELDS) or any(type(v) is not int or not 0<=v<=65535 for v in meta.values()):
+        raise CaptureError("invalid motion metadata")
+    if meta["schema"]!=1 or meta["count"]!=len(rows) or len(rows)>MOTION_CAPACITY or meta["truncated"]>1:
+        raise CaptureError("invalid motion extension size/version")
+    prev=None;gaps=[]
+    for i,r in enumerate(rows):
+        if not isinstance(r,dict) or set(r)!=set(MOTION_ROW_FIELDS) or any(type(v) is not int for v in r.values()):
+            raise CaptureError("invalid motion row")
+        sample,poll=r["sample_ms"],r["poll_ms"]
+        if (r["index"]!=i or any(not -32768<=r[k]<=32767 for k in ("x_mg","y_mg","z_mg")) or
+            not 0<=sample<20000 or not 0<=poll<20000 or poll>elapsed or sample>elapsed+10 or not -60<=sample-poll<=10):
+            raise CaptureError("invalid motion clock/value")
+        if prev is not None:
+            if sample<=prev["sample_ms"] or poll<prev["poll_ms"]:
+                raise CaptureError("duplicate/nonmonotonic motion sample")
+            gaps.append(sample-prev["sample_ms"])
+        prev=r
+    observed_count=sum(g>60 for g in gaps);observed_max=max(gaps,default=0)
+    if meta["gaps"]<observed_count or meta["max_gap_ms"]<observed_max or (not meta["truncated"] and (meta["gaps"]!=observed_count or meta["max_gap_ms"]!=observed_max)):
+        raise CaptureError("motion gap metadata mismatch")
+
+
 def request(serial, command, prefix):
     # Existing explicit port helper disables DTR/RTS before open. No reset,
     # time-setting, configuration or start is performed by this export tool.
@@ -107,7 +150,7 @@ def request(serial, command, prefix):
     raise CaptureError("capture response timed out")
 
 
-def collect(serial):
+def collect(serial,motion=False):
     meta=parse_record(request(serial,"PPG CAP EXPORT","PPGCAP META "),"PPGCAP META ",META_FIELDS)
     if meta["schema"]!=1 or not 0<=meta["count"]<=CAPACITY or meta["shutdown_verified"]!=1:
         raise CaptureError("unsafe or unsupported export")
@@ -115,7 +158,18 @@ def collect(serial):
     for i in range(meta["count"]):
         rows.append(parse_record(request(serial,"PPG CAP READ "+str(i),"PPGCAP ROW "),"PPGCAP ROW ",ROW_FIELDS))
     validate(meta,rows)
-    return {"metadata":meta,"rows":rows}
+    result={"metadata":meta,"rows":rows}
+    if motion:
+        mm=parse_record(request(serial,"PPG CAP MEXPORT","PPGCAP MOTMETA "),"PPGCAP MOTMETA ",MOTION_META_FIELDS)
+        if mm["schema"]!=1 or not 0<=mm["count"]<=MOTION_CAPACITY:
+            raise CaptureError("unsupported motion extension")
+        mr=[]
+        for i in range(mm["count"]):
+            mr.append(parse_motion_row(request(serial,"PPG CAP MREAD "+str(i),"PPGCAP MOTROW ")))
+        ext={"metadata":mm,"rows":mr}
+        validate_motion(ext,meta["elapsed_ms"])
+        result["motion"]=ext
+    return result
 
 
 def write_private(path,obj):
@@ -131,6 +185,7 @@ def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--port",required=True,help="explicit verified Watchy USB COM/tty")
     p.add_argument("--output",required=True,type=Path,help="new local private JSON outside Git checkout")
+    p.add_argument("--motion",action="store_true",help="explicit offline motion extension; older or USB-only capture rejects")
     a=p.parse_args(argv)
     # Reject writing into a Git tree, including this source checkout.
     path=a.output.resolve()
@@ -144,7 +199,7 @@ def main(argv=None):
     try:
         check_usb_port(a.port,list_ports.comports())
         with open_serial(a.port,serial) as conn:
-            obj=collect(conn)
+            obj=collect(conn,a.motion)
             write_private(path,obj)
             # Erase device RAM buffer only after verified local file creation.
             try:

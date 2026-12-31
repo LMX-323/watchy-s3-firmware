@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
-from watchy_ppg_capture import (META_FIELDS,ROW_FIELDS,CaptureError,ADMITTED,CONTACT,COMPLETE,MOTION_VALID,STEADY,QUIET,WARMING,validate,collect,write_private)
+from watchy_ppg_capture import (META_FIELDS,ROW_FIELDS,MOTION_META_FIELDS,MOTION_ROW_FIELDS,CaptureError,ADMITTED,CONTACT,COMPLETE,MOTION_VALID,STEADY,QUIET,WARMING,validate,validate_motion,collect,write_private)
 from watchy_ppg_fit import (build_replay,first_window,actual_window,exact,fit_features,candidate,analyze,POLICIES)
 
 
@@ -44,6 +44,10 @@ class FakeSerial:
         key=raw.decode().strip()
         if key=="PPG CAP EXPORT":
             v=self.obj["metadata"];line="PPGCAP META "+",".join(str(v[k]) for k in META_FIELDS)
+        elif key=="PPG CAP MEXPORT":
+            v=self.obj["motion"]["metadata"];line="PPGCAP MOTMETA "+",".join(str(v[k]) for k in MOTION_META_FIELDS)
+        elif key.startswith("PPG CAP MREAD "):
+            v=self.obj["motion"]["rows"][int(key.split()[-1])];line="PPGCAP MOTROW "+",".join(str(v[k]) for k in MOTION_ROW_FIELDS)
         elif key.startswith("PPG CAP READ "):
             v=self.obj["rows"][int(key.split()[-1])];line="PPGCAP ROW "+",".join(str(v[k]) for k in ROW_FIELDS)
         else:
@@ -62,6 +66,29 @@ class Tools(unittest.TestCase):
             write_private(p,obj);self.assertEqual(json.loads(p.read_text()),obj)
             with self.assertRaises(FileExistsError):
                 write_private(p,obj)
+
+    def test_motion_extension(self):
+        obj=fixture()
+        ext={"metadata":dict(zip(MOTION_META_FIELDS,(1,3,2,1,12,0,1,80,0))),
+             "rows":[dict(zip(MOTION_ROW_FIELDS,(0,-20,30,990,2000,2001))),
+                     dict(zip(MOTION_ROW_FIELDS,(1,35,-70,1005,2040,2040))),
+                     dict(zip(MOTION_ROW_FIELDS,(2,0,0,1000,2120,2125)))]}
+        obj["motion"]=ext
+        self.assertEqual(collect(FakeSerial(obj),True),obj)
+        # Older/default schema-1 remains available and no extra export requested.
+        self.assertEqual(collect(FakeSerial(obj)),{k:v for k,v in obj.items() if k!="motion"})
+        for mutate in (lambda q:q["rows"][1].update(sample_ms=2000),
+                       lambda q:q["rows"][0].update(x_mg=-40000),
+                       lambda q:q["rows"][1].update(poll_ms=3000),
+                       lambda q:q["metadata"].update(gaps=0)):
+            q=copy.deepcopy(ext);mutate(q)
+            with self.assertRaises(CaptureError):validate_motion(q,12000)
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d);f=p/"synth_offline.json";write_private(f,obj)
+            exe=build_replay(p,"c++")
+            report=analyze([f],{},exe)
+            self.assertEqual(report["trials"][0]["motion_observations"]["count"],3)
+            self.assertEqual(report["trials"][0]["motion_observations"]["first_window_observed_overlap"],3)
 
     def test_malformed(self):
         for mutate in (lambda q:q["metadata"].update(shutdown_verified=0),lambda q:q["rows"][2].update(index=0),

@@ -278,6 +278,90 @@ void settlingCompare(){
 }
 #endif
 #ifdef WATCHY_PPG_CAPTURE
+void offlineCapture(){
+ using namespace lab::ppgcap;
+ Capture cap;Row row{};Meta meta{};
+ assert(!cap.armOffline(Label::Wrist,0,false,true));
+ assert(!cap.armOffline(Label::Wrist,0,true,false));
+ assert(!cap.armOffline(Label::None,0,true,true));
+ assert(cap.armOffline(Label::Wrist,100,true,true)&&cap.state()==State::OfflineArmed&&cap.sleepBlocked());
+ cap.begin(120,true);assert(cap.state()==State::Off&&!cap.sleepBlocked()); // physical start before observed unplug
+ assert(cap.armOffline(Label::Wrist,100,true,true));cap.service(150,false);assert(cap.state()==State::OfflineDetached&&cap.sleepBlocked());
+ cap.service(200,true);assert(cap.state()==State::Off&&!cap.sleepBlocked()); // early replug before start
+ assert(cap.armOffline(Label::Wrist,100,true,true));cap.service(60099,false);assert(cap.state()==State::OfflineDetached);
+ cap.service(60100,false);assert(cap.state()==State::Off&&!cap.sleepBlocked()); // no deadline extension
+ assert(cap.armOffline(Label::Wrist,0,true,true));cap.service(1,false);cap.begin(2,false);
+ assert(cap.state()==State::Off&&!cap.sleepBlocked()); // no background
+ assert(cap.armOffline(Label::Wrist,0,true,true));cap.service(1,false);cap.begin(2,true);
+ assert(cap.state()==State::Recording&&cap.sleepBlocked());assert(cap.add(100,200,3,0,1,0x43,0)==0);
+ cap.service(4,true);assert(cap.state()==State::Off&&!cap.sleepBlocked()&&cap.meta().count==0); // early replug during run
+ assert(cap.armOffline(Label::Wrist,0,true,true));cap.service(1,false);cap.begin(2,true);
+ cap.finish(100,true,meta);assert(cap.state()==State::OfflineFinished&&cap.sleepBlocked());
+ assert(!cap.beginExport(101,true,true)&&cap.state()==State::Off); // reconnect before observed detached terminal
+ assert(cap.armOffline(Label::Wrist,0,true,true));cap.service(1,false);cap.begin(2,true);
+ assert(cap.add(100,200,3,0,1,0x43,0)==0);
+ cap.finish(100,true,meta);cap.service(101,false);assert(cap.state()==State::Ready&&cap.sleepBlocked());
+ assert(!cap.beginExport(102,false,true)&&cap.state()==State::Ready);
+ assert(!cap.row(0,row,103,true,true)); // explicit export still required
+ assert(cap.beginExport(104,true,true)&&cap.row(0,row,105,true,true)&&row.red==100);
+ cap.service(106,false);assert(cap.state()==State::Off&&cap.meta().count==0&&!cap.sleepBlocked()); // detach after rejoin
+ assert(cap.armOffline(Label::Wrist,0,true,true));cap.service(1,false);cap.begin(2,true);cap.finish(100,true,meta);
+ cap.service(101,false);cap.service(100+Capture::ExportMs-1,true);assert(cap.state()==State::Ready);
+ assert(!cap.beginExport(100+Capture::ExportMs,true,true)&&cap.state()==State::Off&&!cap.sleepBlocked());
+ assert(cap.armOffline(Label::Wrist,0,true,true));cap.service(1,false);cap.begin(2,true);
+ cap.service(2+Capture::RecordingLeaseMs,false);assert(cap.state()==State::Off&&!cap.sleepBlocked()); // independent finite RAM lease
+ assert(cap.armOffline(Label::Wrist,0,true,true));cap.service(1,false);cap.begin(2,true);
+ cap.finish(3,false,meta);assert(cap.state()==State::Off&&!cap.sleepBlocked());
+ assert(cap.armOffline(Label::Wrist,UINT32_MAX-100,true,true));
+ cap.service(100,false);cap.begin(101,true);cap.finish(200,true,meta);cap.service(201,false);
+ assert(cap.state()==State::Ready&&cap.beginExport(202,true,true));cap.clear();assert(!cap.sleepBlocked());
+ // Actual owner values only: no recording of invalid or cached timestamps.
+ assert(cap.armOffline(Label::Wrist,0,true,true));cap.service(1,false);cap.begin(2,true);
+ cap.addMotion(10,false,false,0,0,0,0);cap.addMotion(11,true,false,99,0,0,0);
+ cap.addMotion(22,true,true,22,-20,30,990);cap.addMotion(23,true,true,22,-20,30,990);
+ cap.addMotion(24,true,true,21,0,0,1000);cap.addMotion(102,true,true,102,35,-70,1005);
+ assert(cap.motionMeta().count==2&&cap.motionMeta().missing==1&&cap.motionMeta().invalidTime==1&&cap.motionMeta().duplicate==1&&cap.motionMeta().nonmonotonic==1&&cap.motionMeta().gaps==1&&cap.motionMeta().maxGapMs==80);
+ cap.finish(110,true,meta);cap.service(111,false);
+ MotionRow motionRow{};assert(!cap.beginMotionExport(112,true,true));assert(cap.beginExport(113,true,true));
+ assert(!cap.motionRow(0,motionRow,113,true,true)&&cap.beginMotionExport(114,true,true));
+ assert(cap.motionRow(0,motionRow,114,true,true)&&motionRow.x==-20&&motionRow.y==30&&motionRow.z==990&&motionRow.sampleMs==20&&motionRow.pollMs==20);
+ cap.clear();assert(cap.motionMeta().count==0&&!cap.motionRow(0,motionRow,115,true,true));
+ assert(cap.armOffline(Label::Wrist,0,true,true));cap.service(1,false);cap.begin(2,true);
+ for(unsigned i=0;i<=Capture::MotionCapacity;++i)cap.addMotion(2+i,true,true,2+i,0,0,1000);
+ assert(cap.motionMeta().count==Capture::MotionCapacity&&cap.motionMeta().truncated);cap.clear();
+ assert(cap.arm(Label::Wrist,0,true,true));cap.begin(0,true);cap.addMotion(1,true,true,1,0,0,1000);
+ assert(cap.motionMeta().count==0);cap.clear(); // ordinary USB capture unchanged
+ // Real PpgRuntime test entry: capture lease alone never activates an owner.
+ auto runOffline=[](Rig& x,uint32_t begin,uint32_t end){
+  for(uint32_t n=begin;n<=end;n+=20){
+   x.m.now=n;x.r.captureService(n,false);x.r.poll(n,true);
+   if(x.r.capture().offline())x.r.captureService(n,false);
+  }
+ };
+ Rig good;assert(good.r.capture().armOffline(Label::Wrist,0,true,true));
+ good.r.captureService(20,false);assert(good.b.writes==0&&!good.m.started&&!good.r.awakeRequired()&&good.r.capture().sleepBlocked());
+ assert(good.r.start(40,true,true));runOffline(good,60,13040);
+ auto& g=good.r.capture();assert(g.state()==State::Ready&&g.meta().accepted==500&&g.meta().bpm&&g.meta().shutdownVerified);
+ assert(good.b.off()&&!good.r.awakeRequired()&&g.sleepBlocked());
+ assert(g.beginExport(13100,true,true)&&g.row(0,row,13100,true,true)&&(row.flags&Warming));
+ g.clear();assert(!g.sleepBlocked());
+ Rig early;assert(early.r.capture().armOffline(Label::Wrist,0,true,true));early.r.captureService(20,false);
+ assert(early.r.start(40,true,true));runOffline(early,60,4000);
+ early.r.captureService(4020,true);assert(early.r.active()&&early.r.capture().state()==State::Off);
+ early.run(4020,13040);assert(early.b.off()&&!early.r.awakeRequired()&&!early.r.capture().beginExport(13100,true,true));
+ Rig neg;neg.b.contact=false;assert(neg.r.capture().armOffline(Label::NoContact,0,true,true));neg.r.captureService(20,false);
+ assert(neg.r.start(40,true,true));runOffline(neg,60,20040);
+ assert(neg.b.off()&&!neg.r.awakeRequired()&&neg.r.capture().state()==State::Ready&&neg.r.capture().meta().failure==uint8_t(Failure::Timeout)&&neg.r.capture().meta().count>900);
+ assert(neg.r.capture().beginExport(20100,true,true));
+ Rig cancel;assert(cancel.r.capture().armOffline(Label::Cancel,0,true,true));cancel.r.captureService(20,false);
+ assert(cancel.r.start(40,true,true));runOffline(cancel,60,2500);cancel.r.cancel(2520);cancel.r.captureService(2520,false);
+ assert(cancel.b.off()&&!cancel.r.awakeRequired()&&cancel.r.capture().state()==State::Ready&&cancel.r.capture().meta().failure==uint8_t(Failure::Cancelled));
+ Rig bad;assert(bad.r.capture().armOffline(Label::Wrist,0,true,true));bad.r.captureService(20,false);
+ assert(bad.r.start(40,true,true));runOffline(bad,60,2500);bad.b.failStop=true;bad.r.cancel(2520);
+ assert(bad.r.awakeRequired()&&bad.r.capture().state()==State::Off&&!bad.r.capture().sleepBlocked());
+ bad.b.failStop=false;bad.r.cancel(2540);assert(bad.b.off()&&!bad.r.awakeRequired()&&!bad.r.capture().beginExport(2600,true,true));
+ std::cout<<"PPG offline PASS: physical-start/detach order, no background, early reconnect, verified detached terminal, explicit one rejoin/export, clear/reset lease, arm/record/terminal expiry/wrap, actual valid/timeout/cancel/fault owner path\n";
+}
 void diagnosticCapture(){
  using namespace lab::ppgcap;
  Rig ordinary;assert(ordinary.r.start(0,true,true));ordinary.run(20,13000);
@@ -320,7 +404,7 @@ void diagnosticCapture(){
 #endif
 int main(){
 #ifdef WATCHY_PPG_CAPTURE
- diagnosticCapture();
+ diagnosticCapture();offlineCapture();
 #endif
 #ifdef PPG_SETTLING_COMPARE
  settlingCompare();
