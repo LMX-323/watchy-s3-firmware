@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <string>
 using namespace watchy;
 static void save(const hal::Frame& f,const char* path){
  auto* out=std::fopen(path,"wb");assert(out);std::fputs("P4\n200 200\n",out);
@@ -21,7 +22,7 @@ int main(int argc,char**argv){
  p.cycleFace();assert(p.round&&!p.original&&p.grayActive()&&!p.partialActive());
  p.cycleFace();assert(!p.round&&p.original&&!p.grayActive()&&p.partialActive());
  auto retained=decodeDisplay(encodeDisplay(p),true);assert(retained.original&&!retained.round&&retained.gray&&retained.partial);
- assert(!decodeDisplay(encodeDisplay(p),false).original);p.cycleFace();assert(!p.round&&!p.original);
+ assert(!decodeDisplay(encodeDisplay(p),false).original);p.cycleFace();assert(!p.round&&!p.original&&p.merchant==1);for(unsigned i=1;i<=MerchantFaceCount;++i){assert(p.merchant==i);assert(decodeDisplay(encodeDisplay(p),true).merchant==i);assert(!decodeDisplay(encodeDisplay(p),false).merchant);assert(!p.grayActive()&&p.partialActive());p.cycleFace();}assert(!p.merchant&&!p.round&&!p.original);
  assert(!decodeDisplay({0x57445031u,9,~9u},true).round&&!decodeDisplay({0x57445031u,9,~9u},true).original);
  State s{};s.nowEpochSeconds=1798559160;s.batteryBarsKnown=true;s.batteryBars=3;
  mite::Peripherals pp{};mite2::Navigator n;mite::Options options;options.utcOffsetSeconds=8*3600;n.home(s,pp);
@@ -38,7 +39,7 @@ int main(int argc,char**argv){
  watch_round::enabled()=true;auto round=draw();assert(!round.ink(0,0));watch_round::enabled()=false;
  watch_original::enabled()=true;auto original=draw();assert(original.ink(0,0)&&original.ink(199,199)&&original.ink(4,4));
  auto darkcount=0u;for(int y=0;y<200;y++)for(int x=0;x<200;x++)darkcount+=original.ink(x,y);assert(darkcount>23000&&darkcount<39000);
- if(argc==2)save(original,argv[1]);
+ if(argc>=2)save(original,argv[1]);
  for(unsigned i=0;i<1440;i++){s.nowEpochSeconds=1798559160ULL+uint64_t(i)*60;draw();}
  for(unsigned i=0;i<366;i++){s.nowEpochSeconds=1798559160ULL+uint64_t(i)*86400;draw();}
  s.nowEpochSeconds=1798559160;
@@ -63,5 +64,29 @@ int main(int argc,char**argv){
  n.dispatch(Button::Menu,s,pp);auto grid=draw();assert(!grid.ink(0,0));n.home(s,pp);
  pp.health.phase=mite::HealthPhase::Measuring;n.reconcile(s,pp);auto health=draw();assert(!health.ink(0,0));pp.health.phase=mite::HealthPhase::Off;n.home(s,pp);
  watch_original::enabled()=false;watch_round::enabled()=false;draw();
+ // Merchant face switches, RTC selection and actual render edge cases.
+ for(unsigned i=1;i<=MerchantFaceCount;++i){
+  watch_original::merchant()=uint8_t(i);
+  fprintf(stderr,"merchant face %u\n",i);
+  assert(merchantFaceCommand((std::string("FACE ")+([](unsigned n){static const char* c[]={"","BASIC","DOS","MACPAINT","POKEMON","MARIO","TETRIS","STARRY","LIGHT"};return c[n];})(i)).c_str())==i);
+  s.nowEpochSeconds=1798559160;obs.weatherSky=1;obs.weatherC=-7;
+  s.batteryBarsKnown=true;s.batteryBars=3;
+  pp.steps.stepsValid=pp.steps.stepsFresh=true;pp.steps.steps=12345;pp.steps.backgroundFace=true;
+  auto f=draw();
+  if(argc>=3){char path[1024];snprintf(path,sizeof path,"%s/face%u.pbm",argv[2],i);save(f,path);}
+  for(unsigned m=0;m<1440;++m){s.nowEpochSeconds=1798559160ULL+uint64_t(m)*60;draw();}
+  for(unsigned d=0;d<366;++d){s.nowEpochSeconds=1798559160ULL+uint64_t(d)*86400;draw();}
+  for(auto t:{-90,-12,0,60,127}){obs.weatherC=t;draw();}
+  for(auto steps:{0u,1u,123456u,4294967295u}){pp.steps.steps=steps;draw();}
+  s.batteryBarsKnown=false;s.nowEpochSeconds=0;pp.steps.stepsValid=false;draw();
+  s.nowEpochSeconds=1798559160;pp.steps.stepsValid=true;
+  n.dispatch(Button::Menu,s,pp);auto app=draw();assert(!app.ink(0,0));n.home(s,pp);
+  DisplayPreferences q;q.selectMerchant(i);for(unsigned bits=0;bits<4;++bits){q.gray=bits&1;q.partial=bits&2;auto rr=decodeDisplay(encodeDisplay(q),true);assert(rr.merchant==i&&rr.gray==q.gray&&rr.partial==q.partial&&!rr.grayActive());}
+ }
+ watch_original::merchant()=0;
+ assert(!decodeDisplay({0x57445031u,0x91,~0x91u},true).merchant);
+ assert(!decodeDisplay({0x57445031u,0x19,~0x19u},true).merchant);
+ assert(!merchantFaceCommand("FACE UNSUPPORTED"));
+ draw();
  std::puts("PASS original dark face / RTC preference / notification temp / unknown data / projection / clipping");
 }

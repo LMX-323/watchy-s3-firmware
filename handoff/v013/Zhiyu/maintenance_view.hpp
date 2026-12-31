@@ -3,6 +3,7 @@
 #include "ui/mite_theme_zh/zh_text.hpp"
 #include "MiteOS.h"
 #include <cstring>
+#include <cstdio>
 #include "display_preferences.hpp"
 namespace lab {
 struct MaintenanceView {
@@ -43,7 +44,7 @@ inline watchy::mite_zh::RenderReport renderDisplayMenu(bool edit,const DisplayPr
   center(edit?"显示":"选择",100,62,sz);
   d.drawFastHLine(8,68,184,FOREGROUND_COLOR);
   if(edit){
-    left(pref.round?"表盘 圆体":pref.original?"表盘 Watchy":"表盘 MiteOS",12,92,sz);
+    char face[40];std::snprintf(face,sizeof face,"表盘 %s",pref.faceName());left(face,12,92,sz);
     left(!pref.gray?"灰阶 关闭":pref.round?"灰阶 开启":"灰阶 暂停",12,116,sz);
     left(!pref.partial?"局刷 关闭":pref.grayActive()?"局刷 暂停":"局刷 开启",12,140,sz);
     left("灰阶 局刷 实验",12,162,sz);
