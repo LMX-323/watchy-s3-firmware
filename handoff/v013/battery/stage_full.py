@@ -87,7 +87,7 @@ def patch_entry(path):
    if(panel.prepareSleep()&&panel.readyForSleep())sleep.tryTerminalSleep(true);
    sleep.tryTerminalSleep(false);return true;
  }
- void batLogTick(uint64_t epoch){if(terminal){if(!enabled)sleep.tryTerminalSleep(false);return;}batLogTickInner(epoch);persistOrStop();fullTick(epoch);}''')
+ void batLogTick(uint64_t epoch){if(terminal){if(!enabled)sleep.tryTerminalSleep(false);return;}if(fullActive()||jobState.load()!=JobIdle){fullTick(epoch);return;}batLogTickInner(epoch);persistOrStop();}''')
  edit(' if(!strncmp(b,"BAT LOG PERSIST",15)', ''' if(terminal)return;
  if(jobState.load()!=JobIdle){if(fullActive()&&!strcmp(b,"BAT FULL STOP"))fullFinish(false,uint32_t(sleep.epoch()),unsigned(batlog::End::User));return;}
  if(!strncmp(b,"BAT FULL",8)){
@@ -95,7 +95,7 @@ def patch_entry(path):
    if(!strcmp(b,"BAT FULL STOP")){fullFinish(false,uint32_t(sleep.epoch()),unsigned(batlog::End::User));return;}
    if(!strcmp(b,"BAT FULL ARM VERIFIED")){
      const uint64_t epoch=sleep.epoch();
-     if(!batfull::ready()||!batteryRuntime.fullCalibrationValid(WATCHY_BAT_FULL_START_MV,WATCHY_BAT_FULL_STOP_MV)||!batpersist::FileIO::verified()||!batteryIdle()||!batteryLogLoadOK()||batteryLog.active()||fullActive()||terminal||!battery::validEpoch(epoch)){Serial.println("BAT FULL LOCKED: storage, measured calibration, charge polarity, verified full/cutoff evidence, healthy Home required");return;}
+     if(!batfull::ready()||!batteryRuntime.fullCalibrationValid(WATCHY_BAT_FULL_START_MV,WATCHY_BAT_FULL_STOP_MV)||!batpersist::FileIO::verified()||!batteryIdle()||!batteryLogLoadOK()||batteryLog.journal().magic==batlog::Magic||fullActive()||terminal||!battery::validEpoch(epoch)){Serial.println("BAT FULL LOCKED: storage, measured calibration, charge polarity, verified full/cutoff evidence, healthy Home required");return;}
      batpersist::FileIO io;batpersist::Log<batpersist::FileIO> log(io);batfull::Session candidate{};candidate.epoch=candidate.last=uint32_t(epoch);candidate.nonce=esp_random();candidate.nonce2=esp_random();candidate.check=batfull::seal(candidate);uint8_t meta[24]{};batfull::metadata(meta,candidate,WATCHY_BAT_FULL_START_MV,WATCHY_BAT_FULL_STOP_MV);
      if(!io.openFile(uint32_t(epoch),true)||log.scan()!=batpersist::Scan::Blank||!log.append(batpersist::Kind::Begin,meta,sizeof meta)){Serial.println("BAT FULL storage failed; not armed");return;}
      fullSession=candidate;bootWall=uint32_t(epoch);bootMs=millis();fullStopMagic=fullStopCheck=0;Serial.println("BAT FULL ARMED natural profile 5min; physically disconnect all charge sources");return;
@@ -118,7 +118,7 @@ def patch_sleep(path):
     // optional; physical reset/reconnect recovery is required for fallback.
     const auto clear=[](){return esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL)==ESP_OK;};
     if(!clear()){if(!clear()){sleepdetail::rtcRecord.magic=0;esp_restart();return;}}
-    if(allowKeys&&keys_.releasedFor(millis(),80)&&!readRaw()&&!usbHost()&&Serial.available()==0){
+    if(allowKeys&&esp_sleep_disable_ext1_wakeup_io(0)==ESP_OK&&keys_.releasedFor(millis(),80)&&!readRaw()&&!usbHost()&&Serial.available()==0){
       if(!configureRtcKeys()||esp_sleep_enable_ext1_wakeup_io(sleepdetail::kRtcMask,ESP_EXT1_WAKEUP_ANY_LOW)!=ESP_OK||!rtcKeysHigh()||usbHost()||Serial.available()>0){if(!clear()){esp_restart();return;}restoreDigitalKeys();}
     }
     sleepdetail::rtcRecord.magic=0;
