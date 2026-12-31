@@ -13,6 +13,9 @@ inline bool clockOK(uint32_t wall,uint32_t anchor,uint32_t elapsed){if(wall<anch
 inline bool expired(const Session&s,uint32_t wall,uint32_t awake){return !valid(s)||wall<s.epoch||wall<s.last||wall-s.epoch>=Duration||awake>=Duration||s.budget>=Duration-awake||(!s.rows&&(wall-s.epoch>=DetachDeadline||s.budget+awake>=DetachDeadline));}
 inline bool due(const Session&s,uint32_t wall){return s.rows<capacity(s.minutes)&&(!s.rows||(wall>=s.last&&wall-s.last>=s.minutes*60));}
 inline void meta(uint8_t*p,const Session&s){batpersist::put(p,s.epoch);batpersist::put(p+4,s.minutes);batpersist::put(p+8,Duration);batpersist::put(p+12,capacity(s.minutes));batpersist::put(p+16,s.nonce);batpersist::put(p+20,s.nonce2);}
+inline unsigned get16(const uint8_t*p){return unsigned(p[0])|unsigned(p[1])<<8;}
+inline bool validMeta(const uint8_t*p,uint32_t epoch){const unsigned m=batpersist::get(p+4);return batpersist::get(p)==epoch&&interval(m)&&batpersist::get(p+8)==Duration&&batpersist::get(p+12)==capacity(m);}
+inline bool validRow(const uint8_t*p,uint32_t epoch,unsigned index,unsigned cap,uint32_t prev){const uint32_t t=batpersist::get(p),elapsed=batpersist::get(p+4);return t>=epoch&&elapsed==t-epoch&&elapsed<Duration&&(index==1||elapsed>prev)&&get16(p+8)==index&&index<=cap;}
 inline void put16(uint8_t*p,uint16_t v){p[0]=uint8_t(v);p[1]=uint8_t(v>>8);}
 inline unsigned quality(const batlog::Sample&s){if(s.rawMax>=4090&&s.rawMax<=4095)return 1;if(s.rawMin<=5&&(s.flags&batlog::RawValid))return 2;if(!(s.flags&batlog::RawValid))return 3;if(!(s.flags&batlog::MvValid)){if(s.mvMax>battery::AdcMaxMv)return 4;if(s.mvMin<battery::AdcMinMv)return 6;if(s.mvMax-s.mvMin>battery::MaxSpreadMv)return 7;return 8;}if(s.charge<0)return 5;return 0;}
 inline void row(uint8_t*p,const Session&s,uint32_t epoch,const batlog::Sample&a,uint32_t awake,uint32_t deep,uint16_t owner,bool usb){
