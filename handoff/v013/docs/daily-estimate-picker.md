@@ -29,8 +29,9 @@ clipping is a requested UI convention, not a physical full-charge claim.
   no new wake source; no NVS, no persistent TF writes, no inferred charging
   polarity. Existing 32-byte journal allocation uses a new schema, validates
   independently tagged percentage and safety bands, and rejects old data.
-- Home stock/round/7SEG black and light display three-bar icon plus percentage;
-  game faces preserve their style and use estimated bars where present.
+- Home stock/round/7SEG black and light display a single continuous battery fill proportional to the estimate, without
+  numeric text; game faces preserve their style and use the same continuous
+  fill where a battery is present. Legacy band-only readings retain band display.
   Settings > Battery displays the exact estimate and the measurement status.
   Original Basic and Starry time-focused faces remain intentionally minimal.
 
@@ -59,7 +60,8 @@ Default off/unverified recorder, TF playback and motor hardware interlocks
 remain locked. Sensor readings, SpO2 calibration, actual audio hardware and
 notification reliability require independent real-device acceptance. No
 battery protection is proved by this single experiment. No hardware
-operation or flash is performed by this release integration.
+operation or flash was performed by the source integration itself; separate
+user-authorized device installation uses the app-only verified readback path.
 
 ## Actual target compile
 
@@ -70,14 +72,14 @@ app0 0x10000 / 0x300000 and backup/readback; no full-chip erase.
 
 | Mode | Program bytes | Static RAM bytes | App SHA256 |
 |---|---:|---:|---|
-| --daily | 1768371 | 107540 | 4847663b5d9b3f9b2c97ad075c66c876d37909f563b2dc3b315feb1dc1056c72 |
-| minimal default | 937111 | 54712 | 0d86c4ddddd5ea44c3ed542c8ee562cc8ad638b1afdd0f7d215e585656b46b31 |
-| --daily --ppg-capture | 1772135 | 133196 | cce44af5b5c414c3f2201859168b1f2fd288a68d33182e75f6daad023e6581d6 |
+| --daily (continuous battery fill) | 1768319 | 107540 | 4062a6aa255337ba44c46385a6729c426dfaffec1dbd240380311c1356859cbb |
+| minimal default (previous 46393a5) | 937111 | 54712 | 0d86c4ddddd5ea44c3ed542c8ee562cc8ad638b1afdd0f7d215e585656b46b31 |
+| --daily --ppg-capture (previous 46393a5) | 1772135 | 133196 | cce44af5b5c414c3f2201859168b1f2fd288a68d33182e75f6daad023e6581d6 |
 
 Host regression: 11 face rendering; 8 localized faces across 1440 minutes and
 366 dates, previous 1440/366 stock/round; Settings 1038 frames, all existing
 real UI render regressions, 7 combined stage checks, 3 diagnostic checks,
-77 percent/toast face combinations with exact overlay bounds, 5 Settings
+77 continuous-fill/toast face combinations with exact overlay bounds, 5 Settings
 percentage states, all empirical knots and monotonicity, saturation/USB/RTC/
 negative tests, long-hold/short-tap/reverse-wrap/cancel/ACK/toast/timeout.
 Private source manifest remained 112 files. No raw health or battery logs.

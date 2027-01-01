@@ -88,18 +88,19 @@ inline bool due(uint32_t now''')
     u=ui/'mite_theme_stockface';home=u/'home.cpp'
     edit(home,'void batteryArea(const State&s,SEG7Watchface&stock){','''bool displayBatteryKnown(const State&s){return (s.batteryEstimateKnown&&s.batteryEstimatePct<=100)||(s.batteryBarsKnown&&s.batteryBars<=3);}
 unsigned displayBatteryBars(const State&s){return s.batteryEstimateKnown&&s.batteryEstimatePct<=100?(s.batteryEstimatePct==0?0:s.batteryEstimatePct<=33?1:s.batteryEstimatePct<=66?2:3):s.batteryBars;}
-void batteryPercent(const State&s,int cx,int y){
- if(!s.batteryEstimateKnown||s.batteryEstimatePct>100)return;
- static constexpr uint8_t d[11][7]={{14,17,17,17,17,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},{14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,1,14},{17,2,4,4,8,17,0}};
- char b[5];std::snprintf(b,sizeof b,"%u%%",unsigned(s.batteryEstimatePct));int count=0;while(b[count])++count;int x=cx-(count*6-1)/2;
- for(int i=0;i<count;++i){unsigned n=b[i]=='%'?10u:unsigned(b[i]-'0');for(int yy=0;yy<7;++yy)for(int xx=0;xx<5;++xx)if(d[n][yy]&(16u>>xx))mDisplay.drawPixel(x+6*i+xx,y+yy,FOREGROUND_COLOR);}
+bool displayBatteryEstimate(const State&s){return s.batteryEstimateKnown&&s.batteryEstimatePct<=100;}
+int displayBatteryFill(const State&s,int w){
+ if(!displayBatteryEstimate(s)||w<=0)return 0;
+ const int fill=(int(s.batteryEstimatePct)*w+50)/100;
+ return s.batteryEstimatePct&&fill==0?1:fill;
 }
 void batteryArea(const State&s,SEG7Watchface&stock){''')
     edit(home,'const bool bands=s.batteryBarsKnown&&s.batteryBars<=3;','const bool bands=displayBatteryKnown(s);')
     edit(home,'const uint8_t bars=s.batteryBars;','const uint8_t bars=uint8_t(displayBatteryBars(s));')
-    edit(home,'radio(s,link,obs);batteryArea(s,stock);','radio(s,link,obs);batteryArea(s,stock);batteryPercent(s,171,96);')
+    edit(home,'for(uint8_t i=0;i<bars;++i)mDisplay.fillRect(158+8*i,80,6,10,c);','if(displayBatteryEstimate(s)){const int w=displayBatteryFill(s,26);if(w)mDisplay.fillRect(158,80,w,10,c);}else for(uint8_t i=0;i<bars;++i)mDisplay.fillRect(158+8*i,80,6,10,c);')
     edit(u/'original_draw.inc','if(s.batteryBarsKnown&&s.batteryBars<=3){','if(displayBatteryKnown(s)){')
     edit(u/'original_draw.inc','i<s.batteryBars;','i<displayBatteryBars(s);')
-    edit(u/'original_draw.inc','}else center("?",176,89,sm,16);','}else center("?",176,89,sm,16);\n batteryPercent(s,176,96);')
+    edit(u/'original_draw.inc','for(unsigned i=0;i<displayBatteryBars(s);++i)mDisplay.fillRect(163+9*i,78,7,11,FOREGROUND_COLOR);','if(displayBatteryEstimate(s)){const int w=displayBatteryFill(s,27);if(w)mDisplay.fillRect(163,78,w,11,FOREGROUND_COLOR);}else for(unsigned i=0;i<displayBatteryBars(s);++i)mDisplay.fillRect(163+9*i,78,7,11,FOREGROUND_COLOR);')
     edit(u/'merchant_games.inc','if(!s.batteryBarsKnown||s.batteryBars>3){','if(!displayBatteryKnown(s)){')
     edit(u/'merchant_games.inc','j<s.batteryBars;','j<displayBatteryBars(s);')
+    edit(u/'merchant_games.inc','for(unsigned j=0;j<displayBatteryBars(s);++j)mDisplay.fillRect(x+2+int(j)*cell,y+2,cell-1,4,FOREGROUND_COLOR);','if(displayBatteryEstimate(s)){const int fill=displayBatteryFill(s,w-4);if(fill)mDisplay.fillRect(x+2,y+2,fill,4,FOREGROUND_COLOR);}else for(unsigned j=0;j<displayBatteryBars(s);++j)mDisplay.fillRect(x+2+int(j)*cell,y+2,cell-1,4,FOREGROUND_COLOR);')

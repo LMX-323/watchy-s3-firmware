@@ -18,10 +18,20 @@ int main(){
   s.batteryEstimateKnown=true;
   for(auto pct:{0u,1u,20u,50u,82u,99u,100u}){s.batteryEstimatePct=pct;auto face=draw(false);auto applied=draw(true);assert(memcmp(face.data,applied.data,sizeof face.data));
    for(int y=0;y<200;++y)for(int x=0;x<200;++x)if(x<54||x>=146||y<81||y>=119)assert(face.ink(x,y)==applied.ink(x,y));
-   if(mode<3)assert(memcmp(unknown.data,face.data,sizeof face.data));
+   if(mode<3||mode==10){
+    assert(memcmp(unknown.data,face.data,sizeof face.data));
+    const bool classic=mode==2||mode==10, inverted=mode==2;
+    const int left=classic?163:158,top=classic?78:80,width=classic?27:26,height=classic?11:10;
+    const int w=(int(pct)*width+50)/100,fill=pct&&!w?1:w;
+    for(int y=top;y<top+height;++y)for(int x=left;x<left+width;++x)
+     assert(face.ink(x,y)==(inverted?x>=left+fill:x<left+fill));
+    // No percent glyph, no changed pixels anywhere outside the battery.
+    for(int y=0;y<200;++y)for(int x=0;x<200;++x)
+     if(x<left||x>=left+width||y<top||y>=top+height)assert(face.ink(x,y)==unknown.ink(x,y));
+   }
   }
  }
  lab::SettingsData d;d.caps.battery=true;lab::SettingsList list;list.press(8,d);list.press(8,d);list.press(1,d);assert(list.page()==lab::SettingsPage::Battery);d.estimateKnown=true;
  for(auto pct:{0u,10u,50u,82u,100u}){d.estimatePct=pct;d.batteryReason=pct==100?faultui::Battery::Saturated:faultui::Battery::Estimated;char b[8];snprintf(b,sizeof b,"%u%%",pct);assert(!strcmp(lab::settingsRows(list.page(),d).row[0].value,b));hal::Frame f;auto rep=lab::renderSettingsList(list,d,f);if(!rep.rendered)printf("settings pct %u missing %u clip %u\n",pct,rep.missingStaticGlyphs,rep.clippedPixels);assert(rep.rendered);}
- puts("PASS 11 faces, 7 percent states, exact popup bounds, 5 Settings percentage states");
+ puts("PASS 11 faces, 7 continuous-fill states, exact popup bounds, 5 Settings percentage states");
 }
