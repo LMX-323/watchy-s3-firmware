@@ -21,7 +21,7 @@ int main(){Wav w;auto a=wave();assert(parseWav(a,w)&&w.channels==1&&w.offset==44
  bad=wave();bad.bytes[24]=0;assert(!parseWav(bad,w));
  bad=wave();bad.bytes[40]=0xff;assert(!parseWav(bad,w));
  bad=wave();bad.bytes[20]=3;assert(!parseWav(bad,w));
- assert(trackName("a 01.wav")&&!trackName("../a.wav")&&!trackName("foo/bar.wav")&&!trackName("a.mp3")&&!trackName(".x.wav"));
+ assert(trackName("a 01.wav")&&!trackName("../a.wav")&&!trackName("foo/bar.wav")&&trackName("a.mp3")&&trackName("A.WAV")&&!trackName(".x.wav"));
  assert(label("Hello")&&label(u8"测试")&&!label("bad\n")&&!label("\xc0\x80")&&!label("\xed\xa0\x80"));
  uint8_t raw[]={0xff,0x7f,0,0x80};int16_t dst[4];stereo(raw,1,2,dst);assert(dst[0]==32767/12&&dst[1]==-32768/12);stereo(raw,2,1,dst);assert(dst[0]==dst[1]&&dst[2]==dst[3]);
  std::cout<<"music core tests passed\n";

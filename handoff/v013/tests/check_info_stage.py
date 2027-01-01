@@ -20,7 +20,7 @@ assert 'infoNativeLine' in view and 'InfoFace::WeatherBig' in view
 assert '||!shortcutUiReady||infoSubmittedLink!=shortcutUiEpoch||infoSubmittedGeneration!=shortcutUiGeneration' in s
 key_dispatch='pickerKey(physicalMask);' if 'pickerKey(physicalMask);' in s else 'action(physicalMask);'
 if key_dispatch.startswith('pickerKey'):
-    assert 'if(e==FacePicker::Event::Pass)action(key);' in s and 'case E::Tap:action(8);' in s
+    assert 'if(e==FacePicker::Event::Pass)action(key);' in s and 'case E::Tap:action(2);' in s
 assert s.index('infoSubmittedPrivate>infoPrivate')<s.index(key_dispatch)
 assert 'infoSubmittedPrivate=patternMode?0:infoPrivate(infoSubmittedPage,infoData(epoch));' in s
 assert 'const bool idle='+('!facePicker.busy()&&' if key_dispatch.startswith('pickerKey') else '')+'nav.state().page==mite::Page::Home' in s

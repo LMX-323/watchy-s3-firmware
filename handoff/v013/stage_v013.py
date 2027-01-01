@@ -149,9 +149,16 @@ if args.face=='integrated':
     install_original(args.work/'dep_src'); patch_original_entry(target/'Zhiyu.ino')
     from battery.stage_empirical import install as install_empirical
     install_empirical(args.work,all((args.ble_runtime,args.wifi_runtime,args.steps_runtime,args.health_runtime,args.weather_runtime)))
+    from battery.stage_battery_icon import install as install_battery_icon
+    install_battery_icon(args.work)
     if args.media_apps:
         from face_original.stage_picker import install as install_picker
         install_picker(args.work)
+
+# Time reads reuse the already authorized native BLE host; only the complete daily build has all activity guards.
+if args.face=='integrated' and args.media_apps:
+    from time_sync.stage_time import install as install_time
+    install_time(args.work)
 
 link_flags=(args.work/'wifi_link_flags.txt').read_text(encoding='utf-8') if args.wifi_runtime else '-Wl,--wrap=nvs_flash_init'
 (args.work/'link_flags.txt').write_text(link_flags,encoding='utf-8')

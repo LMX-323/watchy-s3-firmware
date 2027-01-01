@@ -4,7 +4,7 @@ No drive auto-discovery and no changes without --apply. No music acquisition.
 """
 import argparse, os, re, shutil, wave, binascii, time
 from pathlib import Path
-TRACK=re.compile(r'[A-Za-z0-9_ .-]{1,43}\.wav\Z')
+TRACK=re.compile(r'[A-Za-z0-9_ .-]{1,43}\.(?:wav|mp3)\Z',re.I)
 
 def safe(p: Path):
     for q in (p,*p.parents):
@@ -60,7 +60,7 @@ def rename(p,name,apply=False):
     if f.read_bytes()!=record:raise OSError('readback mismatch')
 
 def rename_usb(port,index,name,apply=False):
-    if not re.fullmatch(r'COM[0-9]{1,4}',port,re.I) or not 1<=index<=16 or not name_ok(name):raise ValueError('valid COM port, ID 1-16 and UTF-8 label required')
+    if not re.fullmatch(r'COM[0-9]{1,4}',port,re.I) or not 1<=index<=32 or not name_ok(name):raise ValueError('valid COM port, ID 1-32 and UTF-8 label required')
     command=f'MUSIC NAME {index:02d} {name.encode().hex()}\n'.encode('ascii')
     if not apply:return
     try:import serial
@@ -80,7 +80,7 @@ def rename_usb(port,index,name,apply=False):
 
 def add(p,src,apply=False):
     src=safe(Path(os.path.abspath(src))); dest=safe(p/src.name)
-    if not p.is_dir() or not track_ok(src.name) or not src.is_file() or not wav_ok(src):raise ValueError('need valid existing playlist and 44.1 kHz 16-bit PCM WAV with safe ASCII filename')
+    if not p.is_dir() or not track_ok(src.name) or not src.is_file() or (src.suffix.lower()=='.wav' and not wav_ok(src)) or not src.stat().st_size:raise ValueError('need existing playlist and valid PCM WAV or nonempty MP3 with safe ASCII filename')
     if dest.exists():raise ValueError('refusing overwrite')
     if len([q for q in p.iterdir() if track_ok(q.name)])>=24:raise ValueError('24 track limit')
     if not apply:return
@@ -92,12 +92,42 @@ def add(p,src,apply=False):
         # remains visible for manual inspection; player rejects short WAV.
         raise
 
+def shared_name(name):
+    b=name.encode('utf8')
+    return 0<len(b)<=95 and not name.startswith(('.', ' ')) and not name.endswith(('.', ' ')) and all(ord(c)>=32 and ord(c)!=127 and c not in '/\\:*?"<>|' for c in name)
+
+def shared(root,action,index,arg,apply=False):
+    root=safe(Path(os.path.abspath(root)))
+    if not root.is_dir(): raise ValueError('explicit card root must exist')
+    folder=safe(root/'Playlists')
+    if action=='shared-list':
+        if folder.is_dir():
+            for path in sorted(folder.iterdir(),key=lambda x:x.name.casefold()):
+                if path.suffix.casefold()=='.m3u8' and shared_name(path.stem) and safe(path).is_file():print(path.name)
+        return
+    if not index or not 1<=index<=32:raise ValueError('shared numeric ID 1–32')
+    p=safe(folder/f'{index:02d}.m3u8')
+    if action=='shared-create':
+        if p.exists():raise ValueError('playlist exists; refusing overwrite')
+        if apply:
+            folder.mkdir(exist_ok=True)
+            with p.open('xb') as f:f.write(b'#EXTM3U\n');f.flush();os.fsync(f.fileno())
+    else:
+        if not p.is_file() or not shared_name(arg or ''):raise ValueError('existing numeric M3U8 and valid filename required')
+        dest=safe(folder/(arg+'.m3u8'))
+        if dest==p:return
+        if dest.exists():raise ValueError('refusing overwrite')
+        if apply:p.rename(dest)
+    print('Applied' if apply else 'DRY RUN (add --apply to perform changes)')
+
 def main(argv=None):
     a=argparse.ArgumentParser(description=__doc__)
     a.add_argument('root',help='TF root or explicit staging folder, e.g. D:/')
-    a.add_argument('action',nargs='?',choices=('list','create','rename','add','usb-rename'),default='list')
+    a.add_argument('action',nargs='?',choices=('list','create','rename','add','usb-rename','shared-list','shared-create','shared-rename'),default='list')
     a.add_argument('id',type=int,nargs='?');a.add_argument('arg',nargs='?');a.add_argument('--apply',action='store_true')
     args=a.parse_args(argv)
+    if args.action.startswith('shared-'):
+        shared(args.root,args.action,args.id,args.arg,args.apply);return
     if args.action=='usb-rename':
         rename_usb(args.root,args.id or 0,args.arg or '',args.apply)
         print('Applied' if args.apply else 'DRY RUN (add --apply to perform changes)');return

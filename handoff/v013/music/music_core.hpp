@@ -34,10 +34,12 @@ template<class R> bool parseWav(R& f,Wav& out){
  }
  return false;
 }
-// Accept simple ASCII track names, no separators, controls, hidden or relative paths.
-// No recursive scans and no interpretation of M3U arbitrary file paths.
+// Legacy numeric folders retain simple safe ASCII file names; shared M3U
+// has its own UTF-8 path parser.
 inline bool trackName(const char* s){
- if(!s)return false;const size_t n=strlen(s);if(n<5||n>=kName||s[0]=='.'||strcmp(s+n-4,".wav"))return false;
+ if(!s)return false;const size_t n=strlen(s);if(n<5||n>=kName||s[0]=='.')return false;
+ auto lo=[](char c){return c>='A'&&c<='Z'?char(c+32):c;};
+ const char* ext=s+n-4;if(ext[0]!='.'||!((lo(ext[1])=='w'&&lo(ext[2])=='a'&&lo(ext[3])=='v')||(lo(ext[1])=='m'&&lo(ext[2])=='p'&&ext[3]=='3')))return false;
  for(size_t i=0;i<n;i++){unsigned c=(unsigned char)s[i];if(!((c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||c==' '||c=='_'||c=='-'||c=='.'))return false;}
  return strstr(s,"..")==nullptr;
 }

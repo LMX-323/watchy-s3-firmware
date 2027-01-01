@@ -12,7 +12,7 @@ assert once('if(mask==1&&privateFrames.erasePending()){settingsConfirm.cancel();
 assert 'visibleBleToken==bv.token&&!dirty&&completedRevision==drawnRevision&&!panel.busy()' in s
 key_dispatch='pickerKey(physicalMask);' if 'pickerKey(physicalMask);' in s else 'action(physicalMask);'
 if key_dispatch.startswith('pickerKey'):
-    assert 'if(e==FacePicker::Event::Pass)action(key);' in s and 'case E::Tap:action(8);' in s
+    assert 'if(e==FacePicker::Event::Pass)action(key);' in s and 'case E::Tap:action(2);' in s
 assert once('if(privateFrames.requestErase(')<once(key_dispatch)
 assert 'settingsConfirm.cancel();dirty=forceFull=true;' in s[s.index('if(privateFrames.requestErase('):s.index(key_dispatch)]
 assert once('panel.tick();')<once('settingsConfirm.consume(settingsList,settingsData(),')<once('if(privateFrames.requestPasskeyDeparture(')<once('panel.request(frame.data,forceFull,edges,refreshView())')

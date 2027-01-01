@@ -3,8 +3,8 @@
 #include <cstdio>
 #include <cstring>
 struct Mock {
- enum class View{Hub,Lists,Tracks,Playing,Create};
- View v=View::Hub;unsigned idx=0,n=16;
+ enum class View{Lists,Tracks,Playing,Create};
+ View v=View::Lists;unsigned idx=0,n=16;
  bool longest=false;char name[watchy_music::kName]{}, line[watchy_music::kName]{}, stat[32]{};
  View view() const{return v;}
  const char*title()const{return name;}
@@ -24,14 +24,14 @@ static void check(Mock&m,unsigned expectedFocused,bool dynamic){
 int main(){
  Mock m;std::strncpy(m.name,"自定义歌单奇妙麒麟龘犇ABCDEFGHIJKLMNOPQRSTUVWXYZ",sizeof m.name-1);
  std::strncpy(m.stat,"STATUS-最大长度1234567890123",sizeof m.stat-1);
- for(auto v:{Mock::View::Hub,Mock::View::Lists,Mock::View::Tracks}){
+ for(auto v:{Mock::View::Lists,Mock::View::Tracks}){
   m.v=v;m.n=16;for(unsigned i=0;i<m.n;++i){m.idx=i;check(m,i<4?i:3,true);}
   m.n=0;m.idx=0;check(m,4,true);
  }
  m.v=Mock::View::Playing;check(m,4,true);
  m.v=Mock::View::Create;check(m,4,false);
  m.longest=true;std::memset(m.name,'W',sizeof m.name-1);m.name[sizeof m.name-1]=0;std::memset(m.stat,'W',sizeof m.stat-1);m.stat[sizeof m.stat-1]=0;
- m.v=Mock::View::Tracks;m.n=24;for(unsigned i=0;i<m.n;++i){m.idx=i;check(m,i<4?i:3,false);}
+ m.v=Mock::View::Tracks;m.n=128;for(unsigned i=0;i<m.n;++i){m.idx=i;check(m,i<4?i:3,false);}
  m.v=Mock::View::Playing;check(m,4,false);
  std::puts("Music native renderer paging + dynamic fallback + maximum-length ASCII OK");
 }

@@ -4,12 +4,12 @@
 #include "ui/mite_theme_stockface/coverage.hpp"
 #include "MiteOS.h"
 namespace lab {
-inline void faceAppliedToast(watchy::hal::Frame& frame,watchy::mite_zh::RenderReport& report){
+inline void facePickerToast(watchy::hal::Frame& frame,watchy::mite_zh::RenderReport& report,bool entering=false){
  using namespace watchy::mite_zh;
  auto& d=mDisplay;const auto before=forbiddenEffects+d.refreshAttempt;
  constexpr int x=54,y=81,w=92,h=38;
  d.bind(frame);resetTextStats();d.fillRect(x,y,w,h,BACKGROUND_COLOR);d.drawRect(x,y,w,h,FOREGROUND_COLOR);
- center("已应用",100,106,Size::Body,88);
+ center(entering?"表盘切换":"已应用",100,106,Size::Body,88);
  auto stats=textStats();report.clippedPixels+=d.clipAttempts+stats.clipped;
  report.forbiddenCalls+=forbiddenEffects+d.refreshAttempt-before;
  report.missingStaticGlyphs+=stats.missingStatic;report.fallbackDynamicGlyphs+=stats.fallbackDynamic;

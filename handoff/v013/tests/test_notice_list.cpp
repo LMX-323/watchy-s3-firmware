@@ -53,7 +53,7 @@ int main(){
    for(int i=0;i<3;++i)for(int y=80;y<90;++y)for(int x=158+8*i;x<164+8*i;++x)
     if(bands<4)assert(f.ink(x,y)==(unsigned(i)<bands));
    if(bands==4){
-    assert(f.ink(170,81)&&f.ink(170,88)&&!f.ink(158,80));
+    assert(f.ink(164,83)&&f.ink(169,83)&&f.ink(174,83)&&!f.ink(168,83)&&!f.ink(158,80));
     s.batteryKnown=true;s.batteryPct=100;auto stale=render();
     assert(!std::memcmp(f.data,stale.data,sizeof f.data));
     s.batteryKnown=false;

@@ -27,10 +27,20 @@ class MusicTool(unittest.TestCase):
             m.rename_usb('COM4',1,'新歌单',False) # never opens hardware
             with self.assertRaises(ValueError):m.rename_usb('COM4',1,'bad\n',False)
     def test_paths(self):
-        self.assertFalse(m.track_ok('../sound.wav'));self.assertFalse(m.track_ok('x.mp3'));self.assertFalse(m.track_ok('.x.wav'))
+        self.assertFalse(m.track_ok('../sound.wav'));self.assertTrue(m.track_ok('x.mp3'));self.assertFalse(m.track_ok('.x.wav'))
         self.assertFalse(m.name_ok('x\n'));self.assertFalse(m.name_ok('字'*16));self.assertTrue(m.name_ok('短名'))
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaises(ValueError):m.selected(Path(d),0)
+    def test_shared_roundtrip(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);p=root/'Playlists'/'01.m3u8'
+            m.main([d,'shared-create','1']);self.assertFalse(p.exists())
+            m.main([d,'shared-create','1','--apply']);self.assertEqual(p.read_bytes(),b'#EXTM3U\n')
+            p.write_bytes(b'#EXTM3U\n../Music/a.mp3\n../Music/a.mp3\n')
+            m.main([d,'shared-rename','1','test','--apply']);self.assertFalse(p.exists());self.assertEqual((p.parent/'test.m3u8').read_bytes(),b'#EXTM3U\n../Music/a.mp3\n../Music/a.mp3\n')
+            m.main([d,'shared-create','1','--apply'])
+            with self.assertRaises(ValueError):m.main([d,'shared-rename','1','test','--apply'])
+            with self.assertRaises(ValueError):m.main([d,'shared-rename','1','../escape','--apply'])
     def test_bad_wave(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/'fake.wav';p.write_bytes(b'not wave');self.assertFalse(m.wav_ok(p))
