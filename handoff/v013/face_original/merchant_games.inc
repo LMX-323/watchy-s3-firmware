@@ -67,7 +67,7 @@ void merchantPokemon(const State&s,const mite::Peripherals&p,const Observations&
  left("步数",95,94,sm,190);
  char stepsText[16];merchantStepsText(p.steps,stepsText,sizeof stepsText);
  right(stepsText,190,111,sm,95);
- if(stepsValid(p.steps)&&p.steps.partialOnly&&p.steps.backgroundFace)left("~",96,111,sm,105);
+ if(stepsValid(p.steps)&&merchantPartial(p.steps))left("~",96,111,sm,105);
  mDisplay.drawFastHLine(93,116,100,c);mDisplay.drawLine(93,116,85,124,c);mDisplay.drawFastVLine(192,100,17,c);
  if(p.steps.synthetic&&stepsValid(p.steps))left("模拟",95,128,sm,190);
  // Two-pane dialogue with balanced Chinese labels and tabular clock.
@@ -78,8 +78,8 @@ void merchantPokemon(const State&s,const mite::Peripherals&p,const Observations&
  char date[10];merchantShortDate(known,date,sizeof date);
  left("日期",94,155,sm,130);right(date,190,155,sm,132);
  left("温度",94,176,sm,131);
- char temp[12]="--";const bool weather=o.weatherSky>=1&&o.weatherSky<=4&&o.weatherC>=-90&&o.weatherC<=60;
- if(weather)std::snprintf(temp,sizeof temp,"%d℃",int(o.weatherC));
+ char temp[12]="--";const bool weather=merchantWeatherSky(o)>=1&&merchantWeatherSky(o)<=4&&merchantWeatherC(o)>=-90&&merchantWeatherC(o)<=60;
+ if(weather)std::snprintf(temp,sizeof temp,"%d℃",int(merchantWeatherC(o)));
  right(temp,190,176,sm,132);
  if(inbox::count(s)){
   center("通知",112,191,sm,40);char n[5];std::snprintf(n,sizeof n,"%u%s",unsigned(inbox::count(s)),s.notificationOverflow?"+":"");
@@ -145,7 +145,7 @@ void merchantTetris(const State&s,const mite::Peripherals&p,const Observations&,
  merchantDigit(digs[0],25,20,8,true);merchantDigit(digs[1],75,20,8,true);
  merchantDigit(digs[2],25,110,8,true);merchantDigit(digs[3],75,110,8,true);
  mDisplay.fillRect(63,88,5,5,c);mDisplay.fillRect(63,96,5,5,c);
- mDisplay.drawRect(135,14,64,42,c);centerInk(p.steps.synthetic&&stepsValid(p.steps)?"步数模拟":p.steps.partialOnly&&p.steps.backgroundFace&&stepsValid(p.steps)?"步数~":"步数",167,29,sm,58);
+ mDisplay.drawRect(135,14,64,42,c);centerInk(p.steps.synthetic&&stepsValid(p.steps)?"步数模拟":merchantPartial(p.steps)&&stepsValid(p.steps)?"步数~":"步数",167,29,sm,58);
  char count[16];merchantStepsText(p.steps,count,sizeof count);
  center(count,167,46,sm,62);
 

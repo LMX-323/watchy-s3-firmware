@@ -10,8 +10,11 @@ assert once('if(page==mite::Page::Settings)subpage=uint8_t(settingsList.page());
 assert once('if(mask!=1)settingsConfirm.cancel();')<once('settingsConfirm.request(settingsList,data,ready,millis())')
 assert once('if(mask==1&&privateFrames.erasePending()){settingsConfirm.cancel();return;}')<once('settingsConfirm.request(settingsList,data,ready,millis())')
 assert 'visibleBleToken==bv.token&&!dirty&&completedRevision==drawnRevision&&!panel.busy()' in s
-assert once('if(privateFrames.requestErase(')<once('action(physicalMask);')
-assert 'settingsConfirm.cancel();dirty=forceFull=true;' in s[s.index('if(privateFrames.requestErase('):s.index('action(physicalMask);')]
+key_dispatch='pickerKey(physicalMask);' if 'pickerKey(physicalMask);' in s else 'action(physicalMask);'
+if key_dispatch.startswith('pickerKey'):
+    assert 'if(e==FacePicker::Event::Pass)action(key);' in s and 'case E::Tap:action(8);' in s
+assert once('if(privateFrames.requestErase(')<once(key_dispatch)
+assert 'settingsConfirm.cancel();dirty=forceFull=true;' in s[s.index('if(privateFrames.requestErase('):s.index(key_dispatch)]
 assert once('panel.tick();')<once('settingsConfirm.consume(settingsList,settingsData(),')<once('if(privateFrames.requestPasskeyDeparture(')<once('panel.request(frame.data,forceFull,edges,refreshView())')
 assert 'privateFrames.erasePending()||' in s
 assert 'settingsConfirm.cancel();forceFull=true;' in s

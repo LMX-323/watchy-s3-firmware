@@ -10,7 +10,7 @@ else: assert 'lab::sleep.begin();\n  lab::restorePower();' in s
 if 'watchy_audio::Lease watchyAudioLease;' in s:
     assert 'void tick(){\n  recorder.tick(millis(),recorderSafe());recorderSync();\n  powerObserve();' in s
 else: assert 'void tick(){\n  powerObserve();' in s
-assert any('powerObserve();\n'+x in s for x in ('  if(!sleep.keysAwaiting()&&bleOwner.idlePoll()','  delay(panel.fastProfile()&&panel.streaming()','  delay(5);'))
+assert any('powerObserve();\n'+x in s for x in ('  if(!sleep.keysAwaiting()&&bleOwner.idlePoll()','  if(!facePicker.busy()&&!sleep.keysAwaiting()&&bleOwner.idlePoll()','  delay(panel.fastProfile()&&panel.streaming()','  delay(5);'))
 assert 'if(!strcmp(b,"PWR STATUS"))' in s and 'if(!strcmp(b,"PWR RESET"))' in s and 'BAT CAL CHECK' in s
 body=s.split('void powerBeforeSleep(uint32_t seq){',1)[1].split('void powerStatus(){',1)[0]
 for forbidden in ('Serial.', 'Wire.', 'pinMode(', 'digitalWrite(', 'delay(', 'esp_sleep_', 'nvs_'):

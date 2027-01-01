@@ -82,3 +82,10 @@ Add --media-apps to the combined --ble-runtime --wifi-runtime --steps-runtime
 --health-runtime --weather-runtime build (see docs/media-timing.md). Without the
 extra flag, normal builds retain prior behavior. Recording, speaker and vibration
 hardware remain locked pending independent device acceptance.
+
+## Full daily release
+
+Use stage_v013.py --daily for all daily runtimes, 11 watchfaces,
+timing/media, the empirical battery estimate and physical face picker.
+The legacy minimal build and separately requested --ppg-capture
+diagnostic mode remain available. See [daily build and acceptance](docs/daily-estimate-picker.md).

@@ -17,7 +17,11 @@ a.add_argument('--ppg-capture',action='store_true',help='engineering-only RAM di
 a.add_argument('--weather-runtime',action='store_true',help='compile iPhone-only weather display/cache and ANCS data receiver when BLE is enabled; no WiFi/USB source')
 a.add_argument('--wifi-runtime',action='store_true',help='compile guarded real WiFi candidate, radio starts OFF')
 a.add_argument('--media-apps',action='store_true',help='candidate timer/alarm/media UI; physical audio stays hardware-locked by default; requires all daily runtimes')
+a.add_argument('--daily',action='store_true',help='full integrated daily firmware with media and standard hardware safety locks')
 args=a.parse_args()
+if args.daily:
+    if args.face!='integrated':raise SystemExit('daily requires integrated face')
+    args.ble_runtime=args.wifi_runtime=args.steps_runtime=args.health_runtime=args.weather_runtime=args.media_apps=True
 if args.media_apps and (args.face!='integrated' or not all((args.ble_runtime,args.wifi_runtime,args.steps_runtime,args.health_runtime,args.weather_runtime))): raise SystemExit('media apps require integrated daily runtimes')
 
 if args.ppg_capture and not args.health_runtime: raise SystemExit('PPG capture requires the explicit health runtime')
@@ -143,6 +147,11 @@ if args.face=='integrated' and all((args.ble_runtime,args.wifi_runtime,args.step
 if args.face=='integrated':
     from face_original.stage_original import install as install_original, patch_entry as patch_original_entry
     install_original(args.work/'dep_src'); patch_original_entry(target/'Zhiyu.ino')
+    from battery.stage_empirical import install as install_empirical
+    install_empirical(args.work,all((args.ble_runtime,args.wifi_runtime,args.steps_runtime,args.health_runtime,args.weather_runtime)))
+    if args.media_apps:
+        from face_original.stage_picker import install as install_picker
+        install_picker(args.work)
 
 link_flags=(args.work/'wifi_link_flags.txt').read_text(encoding='utf-8') if args.wifi_runtime else '-Wl,--wrap=nvs_flash_init'
 (args.work/'link_flags.txt').write_text(link_flags,encoding='utf-8')

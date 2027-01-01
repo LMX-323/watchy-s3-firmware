@@ -1,0 +1,27 @@
+#include "ui/mite_theme_zh/adapter.hpp"
+#include "ui/mite_theme_stockface/watch_original.hpp"
+#include "face_picker_view.hpp"
+#include "settings_view.hpp"
+#include <cassert>
+#include <cstring>
+#include <cstdio>
+using namespace watchy;
+int main(){
+ State s{};s.nowEpochSeconds=1798559160;mite::Peripherals p{};mite2::Navigator nav;mite::Options o;o.utcOffsetSeconds=8*3600;nav.home(s,p);
+ mite_stockface::Observations obs{};obs.wifi={true,true,true,true};obs.ble={true,false,true,false};obs.weatherSky=1;obs.weatherC=-7;
+ auto draw=[&](bool toast){hal::Frame f;watch_round::coverage().clear();auto report=mite_zh::render(s,false,p,nav,f,mite2::Gate::Interactive,o,mite_zh::PairingObservation::Unknown,obs);if(toast)lab::faceAppliedToast(f,report);
+  if(!report.rendered)printf("render failure clip %u missing %u forbidden %u\n",report.clippedPixels,report.missingStaticGlyphs,report.forbiddenCalls);
+  assert(report.rendered&&!report.clippedPixels&&!report.missingStaticGlyphs&&!report.forbiddenCalls);return f;};
+ for(unsigned mode=0;mode<11;++mode){
+  watch_round::enabled()=mode==1;watch_original::enabled()=mode==2;watch_original::merchant()=mode>=3?mode-2:0;
+  s.batteryEstimateKnown=false;auto unknown=draw(false);
+  s.batteryEstimateKnown=true;
+  for(auto pct:{0u,1u,20u,50u,82u,99u,100u}){s.batteryEstimatePct=pct;auto face=draw(false);auto applied=draw(true);assert(memcmp(face.data,applied.data,sizeof face.data));
+   for(int y=0;y<200;++y)for(int x=0;x<200;++x)if(x<54||x>=146||y<81||y>=119)assert(face.ink(x,y)==applied.ink(x,y));
+   if(mode<3)assert(memcmp(unknown.data,face.data,sizeof face.data));
+  }
+ }
+ lab::SettingsData d;d.caps.battery=true;lab::SettingsList list;list.press(8,d);list.press(8,d);list.press(1,d);assert(list.page()==lab::SettingsPage::Battery);d.estimateKnown=true;
+ for(auto pct:{0u,10u,50u,82u,100u}){d.estimatePct=pct;d.batteryReason=pct==100?faultui::Battery::Saturated:faultui::Battery::Estimated;char b[8];snprintf(b,sizeof b,"%u%%",pct);assert(!strcmp(lab::settingsRows(list.page(),d).row[0].value,b));hal::Frame f;auto rep=lab::renderSettingsList(list,d,f);if(!rep.rendered)printf("settings pct %u missing %u clip %u\n",pct,rep.missingStaticGlyphs,rep.clippedPixels);assert(rep.rendered);}
+ puts("PASS 11 faces, 7 percent states, exact popup bounds, 5 Settings percentage states");
+}

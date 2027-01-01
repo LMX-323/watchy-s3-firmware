@@ -8,6 +8,27 @@
 // Existing MiteOS bitmap assets battery/bluetooth/celsius/weather/steps/wifi
 // are byte-identical to the SQFMI icons.h arrays; DSEG fonts reused unchanged.
 #include "original_charge.inc"
+bool merchantPartial(const StepsView&s){
+#ifdef WATCHY_STEPS_RUNTIME
+ return s.partialOnly&&s.backgroundFace;
+#else
+ (void)s;return false;
+#endif
+}
+unsigned merchantWeatherSky(const Observations&o){
+#ifdef WATCHY_WEATHER_RUNTIME
+ return o.weatherSky;
+#else
+ (void)o;return 0;
+#endif
+}
+int merchantWeatherC(const Observations&o){
+#ifdef WATCHY_WEATHER_RUNTIME
+ return o.weatherC;
+#else
+ (void)o;return 0;
+#endif
+}
 bool originalBounds(const char* text,const GFXfont* font,int left,int right,int baseline,bool paint){
  mDisplay.setFont(font);int16_t x=0,y=0;uint16_t w=0,h=0;
  mDisplay.getTextBounds(text,0,baseline,&x,&y,&w,&h);
@@ -64,15 +85,15 @@ void originalSteps(const StepsView&s,const Observations&o){
   if(metricWidth(b,hp)<=103)drawMetric(b,35,178,hp);
   else left(b,35,190,sm,140);
  }
- if(s.partialOnly&&s.backgroundFace&&stepsValid(s)){mDisplay.drawLine(30,186,31,185,FOREGROUND_COLOR);mDisplay.drawLine(31,185,32,186,FOREGROUND_COLOR);}
+ if(merchantPartial(s)&&stepsValid(s)){mDisplay.drawLine(30,186,31,185,FOREGROUND_COLOR);mDisplay.drawLine(31,185,32,186,FOREGROUND_COLOR);}
  if((s.synthetic&&stepsValid(s))||(o.chipTemperatureKnown&&o.chipTemperatureSynthetic&&o.chipTemperatureC>=-40&&o.chipTemperatureC<=125))
   left("模拟",95,109,sm,128);
 }
 void originalWeather(const State&s,const Observations&o){
- const bool ambient=o.weatherSky>=1&&o.weatherSky<=4&&o.weatherC>=-90&&o.weatherC<=60;
+ const bool ambient=merchantWeatherSky(o)>=1&&merchantWeatherSky(o)<=4&&merchantWeatherC(o)>=-90&&merchantWeatherC(o)<=60;
  const bool synthetic=!ambient&&o.chipTemperatureKnown&&o.chipTemperatureSynthetic&&o.chipTemperatureC>=-40&&o.chipTemperatureC<=125;
  char b[12]="--";
- if(ambient||synthetic)std::snprintf(b,sizeof b,"%d",ambient?int(o.weatherC):int(o.chipTemperatureC));
+ if(ambient||synthetic)std::snprintf(b,sizeof b,"%d",ambient?int(merchantWeatherC(o)):int(o.chipTemperatureC));
  if(originalBounds(b,&DSEG7_Classic_Regular_39,88,159,150,false))
   originalBounds(b,&DSEG7_Classic_Regular_39,88,159,150,true);
  else if(!originalBounds(b,&DSEG7_Classic_Bold_25,88,159,136,true))
@@ -84,8 +105,8 @@ void originalWeather(const State&s,const Observations&o){
   mDisplay.drawLine(146,180,157,169,FOREGROUND_COLOR);mDisplay.drawLine(178,180,167,169,FOREGROUND_COLOR);
   char tally[5];std::snprintf(tally,sizeof tally,"%u%s",unsigned(inbox::count(s)),s.notificationOverflow?"+":"");
   mDisplay.fillRect(174,151,20,13,BACKGROUND_COLOR);right(tally,193,161,sm,175);
- }else if(ambient&&o.weatherSky<=3)
-  mDisplay.drawBitmap(145,158,o.weatherSky==1?sunny:o.weatherSky==2?cloudy:rain,48,32,FOREGROUND_COLOR);
+ }else if(ambient&&merchantWeatherSky(o)<=3)
+  mDisplay.drawBitmap(145,158,merchantWeatherSky(o)==1?sunny:merchantWeatherSky(o)==2?cloudy:rain,48,32,FOREGROUND_COLOR);
  else if(synthetic)mDisplay.drawBitmap(145,158,chip,48,32,FOREGROUND_COLOR);
  else center("?",169,183,head,28);
 }

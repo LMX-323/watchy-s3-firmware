@@ -19,10 +19,12 @@ assert "if(healthRuntime.capture().offline()&&(ppgSchedule.interval()||stepSched
 assert s.index("healthRuntime.captureService(millis(),sleep.usbConnected());",s.index("void tick()"))<s.index("input();",s.index("void tick()"))
 assert s.count("if(healthRuntime.capture().offline())healthRuntime.captureService(millis(),sleep.usbConnected());")==1
 assert s.index("healthRuntime.poll(millis(),healthBackgroundActive?healthBackgroundAllowed():healthAllowed());")<s.index("if(healthRuntime.capture().offline())healthRuntime.captureService")
-assert s.count("sleep.trySleep(")==1 and s.count("capture().sleepBlocked()")==1
-assert s.index("const bool idle=!healthRuntime.capture().sleepBlocked()")<s.index("sleep.wantsSleep(idle,displayedEpoch)")<s.index("sleep.trySleep(")
+picker="pickerKey(physicalMask);" in s
+assert s.count("sleep.trySleep(")==1 and s.count("capture().sleepBlocked()")==1+int(picker)
+if picker:assert "&&!healthRuntime.capture().sleepBlocked()" in s[s.index("bool pickerAllowed()"):s.index("void pickerEvent(")]
+assert s.index("const bool idle="+("!facePicker.busy()&&" if picker else "")+"!healthRuntime.capture().sleepBlocked()")<s.index("sleep.wantsSleep(idle,displayedEpoch)")<s.index("sleep.trySleep(")
 # Original restart behavior, preference and battery/health guards unchanged.
-assert 'if(healthRuntime.awakeRequired()||!enabled||renderFault||panel.fault()||panel.busy()||dirty||pendingPartial||patternMode||stepRuntime.awakeRequired()||!panel.prepareSleep())' in s
+assert 'healthRuntime.awakeRequired()||!enabled||renderFault||panel.fault()||panel.busy()||dirty||pendingPartial||patternMode||stepRuntime.awakeRequired()||!panel.prepareSleep())' in s
 p=read(d,"Zhiyu/ppg_runtime.hpp")
 h=read(d,"Zhiyu/ppg_capture.hpp")
 assert p.count("motion_.motionRead(")==1 and "if(capture_.offline())capture_.addMotion(now,readMotion,mv,at,x,y,z)" in p

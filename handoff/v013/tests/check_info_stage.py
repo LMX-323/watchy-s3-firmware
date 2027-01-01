@@ -18,9 +18,12 @@ assert 'infoHistory&&' in s
 assert (p/'dep_src/ui/mite_theme_zh/info_native_glyphs.inc').is_file()
 assert 'infoNativeLine' in view and 'InfoFace::WeatherBig' in view
 assert '||!shortcutUiReady||infoSubmittedLink!=shortcutUiEpoch||infoSubmittedGeneration!=shortcutUiGeneration' in s
-assert s.index('infoSubmittedPrivate>infoPrivate')<s.index('action(physicalMask);')
+key_dispatch='pickerKey(physicalMask);' if 'pickerKey(physicalMask);' in s else 'action(physicalMask);'
+if key_dispatch.startswith('pickerKey'):
+    assert 'if(e==FacePicker::Event::Pass)action(key);' in s and 'case E::Tap:action(8);' in s
+assert s.index('infoSubmittedPrivate>infoPrivate')<s.index(key_dispatch)
 assert 'infoSubmittedPrivate=patternMode?0:infoPrivate(infoSubmittedPage,infoData(epoch));' in s
-assert 'const bool idle=nav.state().page==mite::Page::Home' in s
+assert 'const bool idle='+('!facePicker.busy()&&' if key_dispatch.startswith('pickerKey') else '')+'nav.state().page==mite::Page::Home' in s
 assert 'nav.state().page==mite::Page::Home||infoPage(nav.state().page)' in s
 assert 'esp_sleep' not in view and 'Serial.' not in view and 'WiFi' not in view
 assert 'watchy::mite::Page::InfoLocation' in view
