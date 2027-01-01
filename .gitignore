@@ -1,0 +1,3 @@
+# Local generated Python bytecode. Do not commit working directories or private captures.
+__pycache__/
+*.py[cod]

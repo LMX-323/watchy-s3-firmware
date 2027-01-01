@@ -85,6 +85,9 @@ hardware remain locked pending independent device acceptance.
 
 ## Full daily release
 
+当前日用候选的分支边界、统一构建/回归入口见 [日用检查点](docs/daily-release-checkpoint.md)。
+历史章节仅用于追溯，不代表当前日用默认。
+
 Use stage_v013.py --daily for all daily runtimes, 11 watchfaces,
 timing/media, the empirical battery estimate and physical face picker.
 The legacy minimal build and separately requested --ppg-capture
