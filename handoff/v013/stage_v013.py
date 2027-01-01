@@ -14,6 +14,7 @@ a.add_argument('--ble-runtime',action='store_true',help='compile guarded real BL
 a.add_argument('--steps-runtime',action='store_true',help='compile bounded real BMA422 experiment, default OFF')
 a.add_argument('--health-runtime',action='store_true',help='compile bounded real MAX30102 pulse experiment, requires --steps-runtime, default OFF')
 a.add_argument('--ppg-capture',action='store_true',help='engineering-only RAM diagnostic trace; requires health, explicit USB arm and physical start')
+a.add_argument('--ppg-batch',action='store_true',help='explicit 30-minute bounded TF diagnostic, requires --daily --ppg-capture')
 a.add_argument('--weather-runtime',action='store_true',help='compile iPhone-only weather display/cache and ANCS data receiver when BLE is enabled; no WiFi/USB source')
 a.add_argument('--wifi-runtime',action='store_true',help='compile guarded real WiFi candidate, radio starts OFF')
 a.add_argument('--media-apps',action='store_true',help='candidate timer/alarm/media UI; physical audio stays hardware-locked by default; requires all daily runtimes')
@@ -24,6 +25,7 @@ if args.daily:
     args.ble_runtime=args.wifi_runtime=args.steps_runtime=args.health_runtime=args.weather_runtime=args.media_apps=True
 if args.media_apps and (args.face!='integrated' or not all((args.ble_runtime,args.wifi_runtime,args.steps_runtime,args.health_runtime,args.weather_runtime))): raise SystemExit('media apps require integrated daily runtimes')
 
+if args.ppg_batch and not (args.daily and args.ppg_capture): raise SystemExit('PPG batch requires --daily --ppg-capture')
 if args.ppg_capture and not args.health_runtime: raise SystemExit('PPG capture requires the explicit health runtime')
 if args.health_runtime and not args.steps_runtime: raise SystemExit('Health runtime requires --steps-runtime for verified shared motion ownership')
 if (args.ble_runtime or args.wifi_runtime or args.steps_runtime or args.weather_runtime) and args.face!='integrated':
@@ -159,6 +161,11 @@ if args.face=='integrated':
 if args.face=='integrated' and args.media_apps:
     from time_sync.stage_time import install as install_time
     install_time(args.work)
+
+if args.ppg_batch:
+    from ppg_batch.stage_batch import install as install_ppg_batch
+    install_ppg_batch(args.work)
+    flags+=' -DWATCHY_PPG_BATCH=1'
 
 link_flags=(args.work/'wifi_link_flags.txt').read_text(encoding='utf-8') if args.wifi_runtime else '-Wl,--wrap=nvs_flash_init'
 (args.work/'link_flags.txt').write_text(link_flags,encoding='utf-8')

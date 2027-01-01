@@ -44,9 +44,20 @@ public:
    for(size_t i=0;i<size_t(motionMeta_.count)*sizeof(MotionRow);++i)m[i]=0;
    motionMeta_={};motionSeen_=motionExport_=false;lastMotion_=0;
    meta_={};state_=State::Off;stamp_=0;segment_=0;offline_=reconnected_=false;
+#ifdef WATCHY_PPG_BATCH
+   batch_=batchWired_=false;
+#endif
  }
  void service(uint32_t now,bool usb){
    if(state_==State::Off)return;
+#ifdef WATCHY_PPG_BATCH
+   if(batch_){const uint32_t age=now-stamp_;if(usb!=batchWired_){clear();return;}
+     if(state_==State::Recording&&age>=RecordingLeaseMs){clear();return;}
+     if(state_==State::OfflineDetached&&age>=ArmMs){clear();return;}
+     if(state_==State::OfflineFinished)state_=State::Ready;
+     if(state_==State::Ready&&age>=ExportMs)clear();return;
+   }
+#endif
    if(!offline_){
      // Preserve the original USB-only lifecycle exactly.
      if(!usb||(state_==State::Armed&&uint32_t(now-stamp_)>=ArmMs)||
@@ -90,6 +101,14 @@ public:
    if(!usb||!permitted||label==Label::None||label>Label::Cancel||state_==State::Recording)return false;
    clear();meta_.label=label;state_=State::OfflineArmed;stamp_=now;offline_=true;return true;
  }
+#ifdef WATCHY_PPG_BATCH
+ // Only the separately authorized batch scheduler may call this. Reuse the
+ // existing manual start, raw sampling and verified shutdown lifecycle.
+ bool armBatchTrial(uint32_t now,bool wired){if(state_==State::Recording)return false;clear();meta_.label=Label::Wrist;offline_=batch_=true;batchWired_=wired;stamp_=now;state_=State::OfflineDetached;return true;}
+ bool batchReady()const{return batch_&&meta_.shutdownVerified&&(state_==State::Ready||state_==State::OfflineFinished);}
+ bool batchRow(unsigned i,Row&v)const{if(!batchReady()||i>=meta_.count)return false;v=rows_[i];return true;}
+ bool batchMotionRow(unsigned i,MotionRow&v)const{if(!batchReady()||i>=motionMeta_.count)return false;v=motionRows_[i];return true;}
+#endif
  void begin(uint32_t now,bool manual){
    const bool armed=offline_?state_==State::OfflineDetached:state_==State::Armed;
    if(!manual||!armed||uint32_t(now-stamp_)>=ArmMs){clear();return;}
@@ -159,6 +178,9 @@ private:
  MotionRow motionRows_[MotionCapacity]{};
  MotionMeta motionMeta_{};uint16_t lastMotion_=0;bool motionSeen_=false,motionExport_=false;
  Meta meta_{};State state_=State::Off;uint32_t stamp_=0;uint16_t segment_=0;bool offline_=false,reconnected_=false;
+#ifdef WATCHY_PPG_BATCH
+ bool batch_=false,batchWired_=false;
+#endif
 };
 static_assert(sizeof(Row)<=20&&sizeof(MotionRow)<=10&&sizeof(Capture)<25800,"bounded volatile capture budget");
 }}
