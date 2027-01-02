@@ -23,6 +23,15 @@ int main(int argc,char**argv){
  assert(txtName("书名.txt")&&txtName("book.TXT")&&!txtName("../bad.txt")&&!txtName("x.pdf")&&!txtName(".bad.txt"));
  Reader r;for(unsigned i=0;i<10000;++i)r.bytes+="中文故事ASCII 123！\r\n下一段。\n";r.bytes="\xef\xbb\xbf"+r.bytes;
  std::cout<<"synthetic "<<r.bytes.size()<<" bytes "<<paginate(r)<<" pages\n";
+ Reader indent{"　　	  開頭\n    第二段\n未縮排\n　　\n下一段"};Page ip{};
+ assert(page(indent,indent.bytes.size(),0,ip));
+ assert(ip.rows[0].count&&ip.rows[0].cells[0].column==2);
+ assert(ip.rows[1].count&&ip.rows[1].cells[0].column==2);
+ assert(ip.rows[2].count&&ip.rows[2].cells[0].column==0);
+ assert(ip.rows[3].count==0&&ip.rows[4].cells[0].column==0);
+ Reader continuation{"甲乙丙　丁戊"};Page cp{};
+ assert(page(continuation,continuation.bytes.size(),9,cp)&&cp.rows[0].cells[0].cp==0x3000&&cp.rows[0].cells[0].column==0);
+ static_assert(Rows==11,"immersive page count");
  Reader malformed{"a\xff" "b\xe2\x82" "z\n"};Page pg;assert(page(malformed,malformed.bytes.size(),0,pg));assert(pg.rows[0].count==5&&pg.rows[0].cells[1].cp==0xfffd&&pg.rows[0].cells[3].cp==0xfffd&&pg.rows[0].cells[4].cp=='z');
  r.fail=2;assert(!page(r,r.bytes.size(),0,pg)&&pg.error);r.fail=~0u;
  Bookmark b{};b.identity=100;b.size=1000;b.seq=2;b.trail.forward(10);b.trail.forward(20);b.seal();assert(b.valid(100,1000));assert(!b.valid(101,1000));b.trail.offset=11;assert(!b.valid(100,1000));

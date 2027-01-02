@@ -28,7 +28,7 @@ class Runtime{
  }
  bool load(){return page(*this,size_,trail_.offset,page_);}
  bool save(){if(writeFault_)return false;bool ok=snapshot(true);if(!ok)writeFault_=true;return ok;}
- bool select(){char p[112];snprintf(p,sizeof p,"/Books/%s",names_[focus_]);close();book_=card_.open(p);if(!book_||book_.isDirectory()||!book_.size()||book_.size()>MaxBook)return false;size_=book_.size();id_=hash(2166136261u,p,strlen(p));uint8_t b;
+ bool select(){char p[112];snprintf(p,sizeof p,"/Books/%s",names_[focus_]);close();book_=card_.open(p);if(!book_||book_.isDirectory()||!book_.size()||book_.size()>MaxBook)return false;size_=book_.size();id_=hash(2166136261u,p,strlen(p));const uint32_t layout=LayoutId;id_=hash(id_,&layout,sizeof layout);uint8_t b;
   for(unsigned j=0;j<64&&j<size_;++j){if(!byte(j,b))return false;id_=hash(id_,&b,1);}
   for(uint32_t j=size_>64?size_-64:0;j<size_;++j){if(!byte(j,b))return false;id_=hash(id_,&b,1);}
   trail_=Trail{};writeFault_=false;if(!snapshot(false))return false;if(!load()){trail_=Trail{};if(!load())return false;}reading_=true;note("阅读中");return true;}

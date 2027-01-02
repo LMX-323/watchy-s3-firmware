@@ -3,7 +3,8 @@
 #include <cstdint>
 #include <cstring>
 namespace watchy_ebook {
-constexpr unsigned Rows=8,Cols=24,History=64;
+constexpr unsigned Rows=11,Cols=24,History=64;
+constexpr uint32_t LayoutId=0x52454132u; // immersive layout; independently keyed bookmarks
 constexpr uint32_t MaxBook=64u*1024u*1024u;
 struct Cell{uint32_t cp=0; uint8_t column=0;};
 struct Row{Cell cells[Cols];uint8_t count=0;};
@@ -22,11 +23,27 @@ template<class R> bool page(R&r,uint32_t size,uint32_t start,Page& out){
  out=Page{};out.start=start;out.next=start;
  if(start>=size||size>MaxBook)return false;
  uint32_t pos=start; unsigned row=0,col=0; unsigned budget=4096;
+ // Reduce indentation only at actual source line boundaries, never after an
+ // automatic wrap or at an arbitrary continuation-page offset.
+ bool logicalStart=start==0;
+ if(start){uint8_t prev=0;if(!r.byte(start-1,prev)){out.error=true;return false;}
+  logicalStart=prev==10||prev==13;
+  if(!logicalStart&&start>=3&&(prev==0xa8||prev==0xa9)){
+   uint8_t a=0,b=0;if(!r.byte(start-3,a)||!r.byte(start-2,b)){out.error=true;return false;}
+   logicalStart=a==0xe2&&b==0x80;
+  }
+ }
  while(pos<size&&row<Rows&&budget--){
   uint32_t begin=pos,cp;if(!rune(r,size,pos,cp)){out.error=true;return false;}
   if(begin==0&&cp==0xfeff)continue;
   if(cp==13){if(pos<size){uint8_t b;if(!r.byte(pos,b)){out.error=true;return false;}if(b==10)++pos;}cp=10;}
-  if(cp==10||cp==0x2028||cp==0x2029){++row;col=0;continue;}
+  if(cp==10||cp==0x2028||cp==0x2029){++row;col=0;logicalStart=true;continue;}
+  if(logicalStart&&(cp==32||cp==9||cp==0x3000)){
+   const unsigned w=cp==32?1:2;
+   if(col<2)col=(col+w>2)?2:col+w;
+   continue;
+  }
+  logicalStart=false;
   if(cp==9)cp=32;
   if(cp<32||cp==127||(cp>=0x80&&cp<=0x9f)||(cp>=0x202a&&cp<=0x202e)||(cp>=0x2066&&cp<=0x2069))cp=32;
   unsigned w=width(cp);
