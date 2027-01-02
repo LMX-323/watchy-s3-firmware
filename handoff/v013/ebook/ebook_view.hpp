@@ -1,5 +1,6 @@
 #pragma once
 #include "ebook_core.hpp"
+#include "ebook_catalog.hpp"
 #include "ebook_font.inc"
 #include "ui/mite_theme_zh/adapter.hpp"
 #include "ui/mite_theme_zh/zh_text.hpp"
@@ -13,24 +14,50 @@ inline void ebookGlyph(uint32_t cp,int x,int y){
  for(unsigned r=0;r<16;++r)for(unsigned c=0;c<16;++c)
   if(bits[r*2+c/8]&(0x80u>>(c%8)))mDisplay.drawPixel(x+c,y+r,FOREGROUND_COLOR);
 }
+inline void ebookLine(const char*s,int x,int y,unsigned columns){
+ if(!s)return;
+ struct R{const char*s;bool byte(uint32_t i,uint8_t& b){b=uint8_t(s[i]);return true;}}r{s};
+ const uint32_t n=strlen(s);uint32_t pos=0;unsigned col=0;
+ struct Part{uint32_t cp;unsigned col;}parts[24];unsigned used=0;
+ while(pos<n&&used<24){uint32_t cp;const uint32_t start=pos;if(!watchy_ebook::rune(r,n,pos,cp))break;const auto w=watchy_ebook::width(cp);
+  if(col+w>columns){pos=start;break;}parts[used++]={cp,col};col+=w;
+ }
+ if(pos<n&&columns>=2){while(used&&parts[used-1].col+watchy_ebook::width(parts[used-1].cp)>columns-2)--used;col=used?parts[used-1].col+watchy_ebook::width(parts[used-1].cp):0;parts[used++]={0x2026,col};}
+ for(unsigned i=0;i<used;++i)ebookGlyph(parts[i].cp,x+parts[i].col*8,y);
+}
 template<class Model> inline watchy::mite_zh::RenderReport renderEbook(Model& m,watchy::hal::Frame& frame){
- using namespace watchy::mite_zh;RenderReport r;auto&d=mDisplay;const auto before=forbiddenEffects+d.refreshAttempt;
+ using namespace watchy::mite_zh;using S=watchy_ebook::Screen;RenderReport r;auto&d=mDisplay;const auto before=forbiddenEffects+d.refreshAttempt;
  d.bind(frame);d.fillScreen(BACKGROUND_COLOR);resetTextStats();
  auto label=[&](const uint8_t* icon,const char*s,bool rt,bool bottom){const int y=bottom?179:2;d.drawBitmap(rt?175:5,y,icon,20,20,FOREGROUND_COLOR);if(rt)right(s,173,y+15,Size::Small,107);else left(s,27,y+15,Size::Small,100);};
+ auto highlight=[&](int y,int height){for(int py=y;py<y+height;++py)for(int px=5;px<195;++px)frame.pixel(px,py,!frame.ink(px,py));};
  if(m.reading()){
-  // Full content area; physical buttons still retain all original functions.
+  // Unchanged approved immersive page.
   for(unsigned i=0;i<watchy_ebook::Rows;++i){const auto& line=m.data().rows[i];for(unsigned j=0;j<line.count;++j)ebookGlyph(line.cells[j].cp,4+line.cells[j].column*8,2+i*17);}
   char pc[12];snprintf(pc,sizeof pc,"%u%%",m.percent());right(pc,194,197,Size::Small,140);
-  // No constant reading-status label. Retain feedback for save/error only.
-  if(strcmp(m.status(),"阅读中")&&*m.status())left(m.status(),5,197,Size::Small,145);
+  if(strcmp(m.status(),"阅读中")&&*m.status())ebookLine(m.status(),5,181,16);
  }else{
   label(icon_left,"返回",false,false);label(icon_up,"上",true,false);label(icon_down,"下",true,true);label(icon_checkmark,"选择",false,true);
-  ebookGlyph(0x7535,76,26);ebookGlyph(0x5b50,92,26);ebookGlyph(0x4e66,108,26);unsigned start=m.focus()>4?m.focus()-4:0;
-  for(unsigned i=start;i<m.count()&&i<start+5;++i){const int y=53+21*(i-start);const char* title=m.item(i);uint32_t off=0;struct TextReader{const char* s;bool byte(uint32_t i,uint8_t&b){b=uint8_t(s[i]);return true;}} tr{title};unsigned col=0;while(off<strlen(title)){uint32_t cp=0;if(!watchy_ebook::rune(tr,strlen(title),off,cp)||col+watchy_ebook::width(cp)>22)break;ebookGlyph(cp,12+col*8,y);col+=watchy_ebook::width(cp);}if(i==m.focus())for(int py=y-1;py<y+17;++py)for(int px=8;px<192;++px)frame.pixel(px,py,!frame.ink(px,py));}
+  center(m.title(),100,17,Size::Small,94);
+  if(m.screen()==S::Shelf){
+   const unsigned start=m.focus()>3?m.focus()-3:0;
+   for(unsigned i=start;i<m.count()&&i<start+4;++i){
+    int y=26+34*(i-start);ebookLine(m.item(i),10,y,22);
+    char sub[128];snprintf(sub,sizeof sub,"已读到：%s",m.subtitle(i));ebookLine(sub,10,y+16,22);
+    if(i==m.focus())highlight(y-1,33);
+   }
+  }else if(m.screen()==S::Detail){
+   ebookLine(m.bookTitle(),9,27,22);ebookLine(m.detailText(),9,46,22);
+   for(unsigned i=0;i<4;++i){int y=66+23*i;ebookLine(m.item(i),10,y,22);if(i==m.focus())highlight(y-1,18);}
+  }else if(m.screen()==S::Delete){
+   ebookLine(m.bookTitle(),9,28,22);ebookLine("仅删除本书TXT",9,49,22);
+   ebookLine("删除后不可恢复",9,68,22);
+   for(unsigned i=0;i<2;++i){int y=95+25*i;ebookLine(m.item(i),10,y,22);if(i==m.focus())highlight(y-1,19);}
+  }else{
+   const unsigned start=m.focus()>7?m.focus()-7:0;
+   for(unsigned i=start;i<m.count()&&i<start+8;++i){int y=26+17*(i-start);ebookLine(m.item(i),10,y,22);if(i==m.focus())highlight(y-1,16);}
+  }
+  if(*m.status())ebookLine(m.status(),8,163,22);
  }
- // Bookshelf status uses full CJK font, not restricted static UI subset.
- if(!m.reading()){const char* st=m.status();struct TextReader{const char* s;bool byte(uint32_t i,uint8_t&b){b=uint8_t(s[i]);return true;}} tr{st};uint32_t off=0;unsigned col=0;const int sy=157;
- while(off<strlen(st)&&col<15){uint32_t cp=0;if(!watchy_ebook::rune(tr,strlen(st),off,cp)||col+watchy_ebook::width(cp)>15)break;ebookGlyph(cp,8+col*8,sy);col+=watchy_ebook::width(cp);}}
  const auto stat=textStats();r.forbiddenCalls=forbiddenEffects+d.refreshAttempt-before;r.clippedPixels=d.clipAttempts+stat.clipped;r.missingStaticGlyphs=stat.missingStatic;r.fallbackDynamicGlyphs=stat.fallbackDynamic;r.rendered=!r.forbiddenCalls&&!r.clippedPixels&&!r.missingStaticGlyphs;d.unbind();return r;
 }
 }

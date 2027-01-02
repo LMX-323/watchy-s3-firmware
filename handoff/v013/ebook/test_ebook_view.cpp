@@ -8,8 +8,9 @@
 using namespace watchy;
 struct Model{
  bool isReading=false;watchy_ebook::Page p{};const char* message=nullptr;
- bool reading()const{return isReading;}unsigned count()const{return 1;}unsigned focus()const{return 0;}
- const char* item(unsigned)const{return "西游记 Journey to the West";}const char* status()const{return message?message:isReading?"阅读中":"选择书籍";}unsigned percent()const{return 42;}const watchy_ebook::Page& data()const{return p;}
+ bool reading()const{return isReading;}watchy_ebook::Screen screen()const{return isReading?watchy_ebook::Screen::Reading:watchy_ebook::Screen::Shelf;} unsigned count()const{return 1;}unsigned focus()const{return 0;}
+ const char* title()const{return "书架";}const char* bookTitle()const{return "西游记";}const char* detailText()const{return "100章";}const char* subtitle(unsigned)const{return "第一回 示例摘要";}
+ const char* item(unsigned)const{return "西游记 Journey to the West";}const char* status()const{return message?message:isReading?"阅读中":"";}unsigned percent()const{return 42;}const watchy_ebook::Page& data()const{return p;}
 };
 struct Reader{std::string bytes;bool byte(uint32_t i,uint8_t&b){if(i>=bytes.size())return false;b=uint8_t(bytes[i]);return true;}};
 int main(int argc,char**argv){

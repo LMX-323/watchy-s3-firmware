@@ -7,7 +7,7 @@ def patch(p,a,b):
  p.write_text(s.replace(a,b,1),encoding='utf-8')
 def install(work):
  work=Path(work);here=Path(__file__).parent;target=work/'Zhiyu';dep=work/'dep_src'
- for n in ('ebook_core.hpp','ebook_runtime.hpp','ebook_view.hpp','ebook_font.inc'):
+ for n in ('ebook_core.hpp','ebook_catalog.hpp','ebook_runtime.hpp','ebook_view.hpp','ebook_font.inc'):
   shutil.copy2(here/n,target/n)
  patch(target/'audio_bus.hpp','{None,Recorder,Music}','{None,Recorder,Music,Ebook}')
  # Reuse the exact existing native 12px Small glyphs, instead of duplicating
@@ -41,8 +41,11 @@ void resetTextStats()noexcept{stats={};}""")
  # Runtime is gated after the existing media stage.
  ino=target/'Zhiyu.ino';p=lambda a,b:patch(ino,a,b)
  p('#include "music_view.hpp"','#include "music_view.hpp"\n#include "ebook_runtime.hpp"\n#include "ebook_view.hpp"')
- p('watchy_music::Runtime musicRuntime(sensorBus,watchyAudioLease);','watchy_music::Runtime musicRuntime(sensorBus,watchyAudioLease);\nwatchy_ebook::Runtime ebookRuntime(watchyAudioLease);')
- p('  if(nav.state().page==mite::Page::Storage){if(mask==1','  if(nav.state().page==mite::Page::Ebook){if(mask!=2&&(dirty||panel.busy()||pendingPartial||!drawnRevision||completedRevision!=drawnRevision))return;if(ebookRuntime.key(mask,musicBrowseAllowed())){dirty=true;return;}}\n  if(nav.state().page==mite::Page::Storage){if(mask==1')
+ p('watchy_music::Runtime musicRuntime(sensorBus,watchyAudioLease);','watchy_music::Runtime musicRuntime(sensorBus,watchyAudioLease);\nwatchy_ebook::Runtime ebookRuntime(watchyAudioLease);\nwatchy_ebook::HoldKey ebookHold;')
+ p('void action(uint8_t mask){','void action(uint8_t mask,bool ebookLong){')
+ p('void pickerEvent(FacePicker::Event e){','void action(uint8_t mask){action(mask,false);}\nvoid pickerEvent(FacePicker::Event e){')
+ p(' const auto e=facePicker.route(key,raw,pickerAllowed(),ready,millis());',' if(nav.state().page==mite::Page::Ebook){const auto routed=ebookHold.route(key,raw,millis());if(routed)action(routed&15u,(routed&0x80u)!=0);return;}\n ebookHold.reset();\n const auto e=facePicker.route(key,raw,pickerAllowed(),ready,millis());')
+ p('  if(nav.state().page==mite::Page::Storage){if(mask==1','  if(nav.state().page==mite::Page::Ebook){if(mask!=2&&(dirty||panel.busy()||pendingPartial||!drawnRevision||completedRevision!=drawnRevision))return;if(ebookRuntime.key(mask,musicBrowseAllowed(),ebookLong)){dirty=true;return;}}\n  if(nav.state().page==mite::Page::Storage){if(mask==1')
  p('  if(pageBeforeTiming!=mite::Page::Storage&&nav.state().page==mite::Page::Storage)','  if(pageBeforeTiming!=mite::Page::Ebook&&nav.state().page==mite::Page::Ebook){ebookRuntime.prepareEnter();dirty=true;}\n  if(pageBeforeTiming!=mite::Page::Storage&&nav.state().page==mite::Page::Storage)')
  p('  if(nav.state().page!=mite::Page::Storage&&musicRuntime.active())','  if(nav.state().page!=mite::Page::Ebook&&ebookRuntime.active())ebookRuntime.reset();\n  if(nav.state().page==mite::Page::Ebook&&ebookRuntime.expired(millis())){ebookRuntime.timeout(musicBrowseAllowed());nav.home(state,peripherals);dirty=forceFull=true;}\n  if(ebookRuntime.poll(musicBrowseAllowed(),!dirty&&!panel.busy()&&!pendingPartial&&drawnRevision&&completedRevision==drawnRevision))dirty=true;\n  if(nav.state().page!=mite::Page::Storage&&musicRuntime.active())')
  p('      else if(nav.state().page==mite::Page::Storage)r=renderMusic','      else if(nav.state().page==mite::Page::Ebook)r=renderEbook(ebookRuntime,frame);\n      else if(nav.state().page==mite::Page::Storage)r=renderMusic')
