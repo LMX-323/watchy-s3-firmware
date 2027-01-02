@@ -184,6 +184,10 @@ if args.daily:
         flags+=install_d8b(target)
         patch_d8b_entry(target/'Zhiyu.ino')
 
+if args.face=='integrated':
+    from ui_alignment.stage_date_optical import install as install_date_optical
+    install_date_optical(args.work/'dep_src')
+
 link_flags=(args.work/'wifi_link_flags.txt').read_text(encoding='utf-8') if args.wifi_runtime else '-Wl,--wrap=nvs_flash_init'
 (args.work/'link_flags.txt').write_text(link_flags,encoding='utf-8')
 (args.work/'include_flags.txt').write_text(flags,encoding='utf-8')

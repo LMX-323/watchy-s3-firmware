@@ -8,7 +8,7 @@ stage=$(cd "${2:?generated --daily stage}" && pwd)
 export PYTHONDONTWRITEBYTECODE=1
 build=$(mktemp -d); trap 'rm -rf "$build"' EXIT
 cd "$here"
-for name in daily_release combined_stage info_stage music_direct_stage power_stage ppg_wrist_stage d8b_daily_stage sensor_experiments_stage settings_stage transport_stage; do
+for name in daily_release date_optical_stage combined_stage info_stage music_direct_stage power_stage ppg_wrist_stage d8b_daily_stage sensor_experiments_stage settings_stage transport_stage; do
  case $name in daily_release) f=tests/check_daily_release.py;; *) f=tests/check_${name}.py;; esac
  python3 "$f" "$stage"
 done
