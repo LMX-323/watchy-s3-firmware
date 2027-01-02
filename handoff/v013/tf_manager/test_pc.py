@@ -4,14 +4,16 @@ import unittest
 
 class Fake:
     def __init__(self, data):
-        self.data=data;self.responses=b'';self.offset=0
+        self.data=data;self.responses=b'';self.offset=0;self.pending=b''
     @property
     def in_waiting(self):return len(self.responses)
     def read(self,n):
         p,self.responses=self.responses[:n],self.responses[n:];return p
     def write(self,data):
-        assert data.startswith(b'TF ')
-        cmd=data.decode().strip().split();op=cmd[1]
+        self.pending+=data
+        if not self.pending.endswith(b'\n'):return len(data)
+        assert self.pending.startswith(b'TF ')
+        cmd=self.pending.decode().strip().split();self.pending=b'';op=cmd[1]
         if op=='OPEN':ans='OPEN OK'
         elif op=='CLOSE':ans='CLOSE OK'
         elif op=='GET':ans=f'GET {len(self.data)}'

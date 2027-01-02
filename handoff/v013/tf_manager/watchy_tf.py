@@ -9,6 +9,9 @@ import sys
 import time
 
 CHUNK=384
+# HWCDC may drop a burst bigger than its RX ring before the loop drains it.
+USB_SEGMENT=128
+USB_GAP_SEC=.003
 MAX_FILE=128*1024*1024
 
 def hx(path):
@@ -29,7 +32,12 @@ class Transfer:
         self.serial=serial;self.deadline=time.monotonic()+deadline;self.buf=bytearray()
     def request(self, command, timeout=8, match=None):
         data=('TF '+command+'\n').encode('ascii')
-        if self.serial.write(data)!=len(data):raise OSError('short serial write')
+        if len(data)>USB_SEGMENT:
+            for offset in range(0,len(data),USB_SEGMENT):
+                segment=data[offset:offset+USB_SEGMENT]
+                if self.serial.write(segment)!=len(segment):raise OSError('short serial write')
+                if offset+len(segment)<len(data):time.sleep(USB_GAP_SEC)
+        elif self.serial.write(data)!=len(data):raise OSError('short serial write')
         until=min(time.monotonic()+timeout,self.deadline)
         while time.monotonic()<until:
             self.buf.extend(self.serial.read(min(4096, self.serial.in_waiting or 1)))
