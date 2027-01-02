@@ -34,7 +34,7 @@ int main(int argc,char**argv){
  watchy_audio::Lease lease;Runtime r(lease);enter(r);assert(r.count()>=1);assert(r.poll(true,true));check(r);
  assert(strstr(r.item(0),".txt")==nullptr&&strlen(r.subtitle(0))>0);
  choose(r,0,true);assert(r.screen()==Screen::Detail&&strstr(r.detailText(),"章"));
- for(unsigned c:{1u,100u,101u,chapters}){gotoChapter(r,c);assert(r.data().start<r.data().next);std::cout<<"chapter "<<c<<" offset "<<r.data().start<<"\n";if(c==chapters){assert(!r.bookmarked());assert(r.key(1,true)&&!r.bookmarked());assert(r.key(1,true,true)&&r.bookmarked());assert(r.key(1,true,true)&&r.bookmarked());check(r);}back(r);assert(r.screen()==Screen::Detail);}
+ for(unsigned c:{1u,100u,101u,chapters}){gotoChapter(r,c);assert(r.data().start<r.data().next&&r.chapterTag()==c);std::cout<<"chapter "<<c<<" offset "<<r.data().start<<"\n";if(c==chapters){assert(!r.bookmarked());assert(r.key(1,true)&&!r.bookmarked());assert(r.key(1,true,true)&&r.bookmarked());assert(r.key(1,true,true)&&r.bookmarked());check(r);}back(r);assert(r.screen()==Screen::Detail);}
  choose(r,2);assert(r.screen()==Screen::Marks&&r.count()==1);choose(r,0);assert(r.screen()==Screen::Reading&&r.bookmarked());back(r,true);assert(r.screen()==Screen::Shelf);
  // Return opens the persisted last reading page, not the beginning.
  choose(r,0);assert(r.screen()==Screen::Reading&&r.bookmarked());assert(r.data().start>0);back(r,true);

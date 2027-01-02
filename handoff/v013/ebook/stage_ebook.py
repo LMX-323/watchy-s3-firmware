@@ -7,9 +7,15 @@ def patch(p,a,b):
  p.write_text(s.replace(a,b,1),encoding='utf-8')
 def install(work):
  work=Path(work);here=Path(__file__).parent;target=work/'Zhiyu';dep=work/'dep_src'
- for n in ('ebook_core.hpp','ebook_catalog.hpp','ebook_runtime.hpp','ebook_view.hpp','ebook_font.inc'):
+ for n in ('ebook_core.hpp','ebook_catalog.hpp','ebook_runtime.hpp','ebook_view.hpp','ebook_font.inc','ebook_refresh.hpp'):
   shutil.copy2(here/n,target/n)
  patch(target/'audio_bus.hpp','{None,Recorder,Music}','{None,Recorder,Music,Ebook}')
+ # Stage-only optical identity qualifier; all non-reader callers retain zero
+ # and the existing settings/Information/Legacy safety behavior.
+ panel=target/'d67_panel.hpp'
+ patch(panel,'  D67ViewFamily family;','  D67ViewFamily family;\n  uint32_t detail; // ebook chapter identity, never truncated to 8 bits')
+ patch(panel,'D67ViewFamily f=D67ViewFamily::None)\n     :scope(s),page(p),subpage(sub),family(f){}','D67ViewFamily f=D67ViewFamily::None,uint32_t d=0)\n     :scope(s),page(p),subpage(sub),family(f),detail(d){}')
+ patch(panel,'subpage==other.subpage && family==other.family;','subpage==other.subpage && family==other.family && detail==other.detail;')
  # Reuse the exact existing native 12px Small glyphs, instead of duplicating
  # the entire approved UI subset in the reader. Not an alternate font option.
  zh=dep/'ui/mite_theme_zh'
@@ -40,8 +46,9 @@ void resetTextStats()noexcept{stats={};}""")
  patch(grid,'uint8_t x = 25','if(pageTarget[i + (currentAppPage * 4)] == 255)continue;\n        uint8_t x = 25')
  # Runtime is gated after the existing media stage.
  ino=target/'Zhiyu.ino';p=lambda a,b:patch(ino,a,b)
- p('#include "music_view.hpp"','#include "music_view.hpp"\n#include "ebook_runtime.hpp"\n#include "ebook_view.hpp"')
+ p('#include "music_view.hpp"','#include "music_view.hpp"\n#include "ebook_runtime.hpp"\n#include "ebook_view.hpp"\n#include "ebook_refresh.hpp"')
  p('watchy_music::Runtime musicRuntime(sensorBus,watchyAudioLease);','watchy_music::Runtime musicRuntime(sensorBus,watchyAudioLease);\nwatchy_ebook::Runtime ebookRuntime(watchyAudioLease);\nwatchy_ebook::HoldKey ebookHold;')
+ p('  if(infoPage(page))return {D67ViewScope::App,uint8_t(page),nav.state().calendarPage,D67ViewFamily::Information};','  if(infoPage(page))return {D67ViewScope::App,uint8_t(page),nav.state().calendarPage,D67ViewFamily::Information};\n  if(page==mite::Page::Ebook)return ebookOpticalView(uint8_t(page),ebookRuntime.reading(),ebookRuntime.chapterTag());')
  p('void action(uint8_t mask){','void action(uint8_t mask,bool ebookLong){')
  p('void pickerEvent(FacePicker::Event e){','void action(uint8_t mask){action(mask,false);}\nvoid pickerEvent(FacePicker::Event e){')
  p(' const auto e=facePicker.route(key,raw,pickerAllowed(),ready,millis());',' if(nav.state().page==mite::Page::Ebook){const auto routed=ebookHold.route(key,raw,millis());if(routed)action(routed&15u,(routed&0x80u)!=0);return;}\n ebookHold.reset();\n const auto e=facePicker.route(key,raw,pickerAllowed(),ready,millis());')

@@ -9,9 +9,9 @@
 namespace watchy_ebook {
 class Runtime{
  watchy_audio::Lease& lease_;watchy_music::Card card_;File book_,index_;
- bool active_=false,mounted_=false,pending_=false,writeFault_=false,markWriteFault_=false,readingFromDetail_=false,indexOk_=false,marksKnown_=false;
+ bool active_=false,mounted_=false,pending_=false,writeFault_=false,markWriteFault_=false,readingFromDetail_=false,indexOk_=false,marksKnown_=false,chapterKnown_=false,chapterDisabled_=false;
  Screen screen_=Screen::Shelf;unsigned bookCount_=0,bookFocus_=0,menuFocus_=0,hundred_=0,ten_=0;
- uint32_t activity_=0,size_=0,id_=0,sig_=0,seq_=0,saved_=0;Trail trail_{};Page page_{};IndexHeader header_{};
+ uint32_t activity_=0,size_=0,id_=0,sig_=0,seq_=0,saved_=0,chapterTag_=0,chapterBegin_=0,chapterEnd_=0;Trail trail_{};Page page_{};IndexHeader header_{};
  char names_[32][96]{},titles_[32][96]{},summary_[32][96]{};bool known_[32]{};
  uint32_t marks_[MaxMarks]{};uint8_t markSlots_[MaxMarks]{};unsigned marksCount_=0;char chapterTitles_[10][96]{},markTitles_[MaxMarks][96]{};
  mutable char tmp_[96]{};char status_[48]="",detail_[96]="";
@@ -19,7 +19,7 @@ class Runtime{
  void note(const char*s){snprintf(status_,sizeof status_,"%s",s);}
  void go(Screen s){screen_=s;menuFocus_=0;note("");}
  bool mount(){if(mounted_)return true;if(!lease_.acquire(watchy_audio::Owner::Ebook))return false;mounted_=card_.begin();if(!mounted_&&!card_.unsafe())lease_.release(watchy_audio::Owner::Ebook);return mounted_;}
- void close(){book_.close();index_.close();marksKnown_=false;marksCount_=0;indexOk_=false;header_=IndexHeader{};base_=~0u;valid_=0;}
+ void close(){book_.close();index_.close();marksKnown_=false;marksCount_=0;chapterKnown_=chapterDisabled_=false;chapterTag_=chapterBegin_=chapterEnd_=0;indexOk_=false;header_=IndexHeader{};base_=~0u;valid_=0;}
  void unmount(){close();if(mounted_){mounted_=false;if(card_.end())lease_.release(watchy_audio::Owner::Ebook);else note("TF关断异常");}}
  bool path(char*p,size_t n,unsigned i,const char*prefix="/Books/")const{
   if(i>=bookCount_||!txtName(names_[i]))return false;const int k=snprintf(p,n,"%s%s",prefix,names_[i]);return k>0&&size_t(k)<n;
@@ -101,7 +101,26 @@ class Runtime{
   for(uint32_t j=size_>64?size_-64:0;j<size_;++j){if(!byte(j,b))return false;id_=hash(id_,&b,1);}
   trail_=Trail{};writeFault_=false;markWriteFault_=false;if(!snapshot(false))return false;openIndex(p);return true;
  }
- bool load(){return page(*this,size_,trail_.offset,page_);}
+ void refreshChapter(){
+  // Only recalculate at a page-start crossing. Avoid index I/O on normal
+  // page turns within the known interval, or when a bookmark is added.
+  if(chapterDisabled_||!indexOk_||!header_.count)return;
+  const uint32_t off=page_.start;if(chapterKnown_&&off>=chapterBegin_&&off<chapterEnd_)return;
+  unsigned lo=0,hi=header_.count;IndexEntry current{},next{};
+  auto invalid=[&](){
+   // If index I/O fails, stop assigning chapter identities for this book.
+   // Retain the last optical tag: a failure must not itself cause a full
+   // refresh. Platform fault handling is independent.
+   chapterDisabled_=true;chapterKnown_=false;indexOk_=false;index_.close();header_=IndexHeader{};
+  };
+  while(lo<hi){unsigned mid=(lo+hi)/2;IndexEntry e{};if(!entry(mid,e)){invalid();return;}if(e.offset<=off)lo=mid+1;else hi=mid;}
+  if(lo&&!entry(lo-1,current)){invalid();return;}
+  if(lo<header_.count&&!entry(lo,next)){invalid();return;}
+  const uint32_t begin=lo?current.offset:0u,end=lo<header_.count?next.offset:size_;
+  if(begin>off||end<=off){invalid();return;}
+  chapterTag_=lo;chapterBegin_=begin;chapterEnd_=end;chapterKnown_=true;
+ }
+ bool load(){if(!page(*this,size_,trail_.offset,page_))return false;refreshChapter();return true;}
  bool save(){if(writeFault_)return false;bool ok=snapshot(true);if(!ok)writeFault_=true;return ok;}
  bool readAt(uint32_t offset,bool detail){
   Trail old=trail_;if(offset!=trail_.offset){if(!offsetValid(*this,size_,offset))return false;trail_=Trail{};trail_.offset=offset;}
@@ -225,6 +244,7 @@ public:
  }
  const char* subtitle(unsigned i)const{return screen_==Screen::Shelf&&i<bookCount_?(known_[i]?summary_[i]:"正在读取…"):"";}
  const char* status()const{return status_;}const Page& data()const{return page_;}
+ uint32_t chapterTag()const{return reading()?chapterTag_:0u;}
  bool bookmarked()const{if(!reading()||!marksKnown_)return false;for(unsigned i=0;i<marksCount_;++i)if(marks_[i]==trail_.offset)return true;return false;}
  unsigned percent()const{return size_?(page_.next>=size_?100u:unsigned(uint64_t(trail_.offset)*100/size_)):0;}
  bool expired(uint32_t now)const{return active_&&uint32_t(now-activity_)>=300000u;}

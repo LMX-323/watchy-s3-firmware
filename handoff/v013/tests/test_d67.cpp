@@ -1,4 +1,9 @@
+#ifdef WATCHY_EBOOK_PANEL_TEST
+#include "d67_panel.hpp"
+#include "ebook_refresh.hpp"
+#else
 #include "../Zhiyu/d67_panel.hpp"
+#endif
 #include <array>
 #include <cassert>
 #include <cstdio>
@@ -641,7 +646,47 @@ static void testsTransport(){
  puts("PASS SPI rate/bounded bulk trial, sparse RAM prep, single optical activation, full dual-bank recovery, exact random coverage, gray and rollback.");
 }
 
+#ifdef WATCHY_EBOOK_PANEL_TEST
+static void testsEbookPolicy(){
+ using S=lab::D67ViewScope;
+ const lab::D67View grid{S::App,1,0};
+ const auto menus=lab::ebookOpticalView(13,false,999);
+ const auto ch1=lab::ebookOpticalView(13,true,1);
+ const auto ch257=lab::ebookOpticalView(13,true,257);
+ const auto plain=lab::ebookOpticalView(13,true,0);
+ assert(menus.same(lab::ebookOpticalView(13,false,0)));
+ assert(!ch1.same(ch257)&&!menus.same(plain));
+ Panel p;Frame f{};assert(p.begin());p.partialEnabled(true);
+ auto refresh=[&](lab::D67View v,bool partial,bool force=false){
+  unsigned before=p.fullCount();p.io().log.clear();
+  assert(p.request(f.data(),force,nullptr,v));finish(p);
+  assert(p.lastTrace().partial==partial);
+  assert(p.fullCount()==before+(partial?0u:1u));
+  assert(count(p.io(),0x22,partial?0xfc:0xf7)==1);
+ };
+ refresh(grid,false);refresh(menus,false);
+ // Full-area and aged updates in any nested reader menu never trigger
+ // periodic, area, or partial-count full refresh.
+ for(unsigned n=0;n<280;++n){p.io().clock+=Panel::MaxPartialAgeMs+1;f.fill(n%2?0:255);refresh(menus,true);}
+ refresh(ch1,false);f[5]^=1;refresh(ch1,true);
+ unsigned full=p.fullCount();assert(p.request(f.data(),false,nullptr,ch1)&&!p.busy());assert(p.fullCount()==full);
+ f[f.size()-25]^=8;refresh(ch1,true); // bookmark star
+ refresh(ch257,false);f[10]^=1;refresh(ch257,true);
+ refresh(ch1,false);f[11]^=1;refresh(ch1,true);
+ refresh(menus,false);f[12]^=1;refresh(menus,true);
+ refresh(plain,false);f.fill(255);refresh(plain,true);
+ f.fill(0);p.io().clock+=Panel::MaxPartialAgeMs+1;refresh(plain,true);
+ refresh(menus,false);refresh(grid,false);refresh(menus,false);
+ f[20]^=1;refresh(menus,false,true); // explicit platform safety force
+ p.partialEnabled(false);f[21]^=1;refresh(menus,false);
+ puts("PASS reader menus, aged/full-area partials, entry/exit full, 32-bit chapter crossing both directions, blank index, bookmarks, safety overrides.");
+}
+#endif
+
 int main(int argc, char **argv) {
+  #ifdef WATCHY_EBOOK_PANEL_TEST
+  testsEbookPolicy();
+  #endif
   testsTransport();
   testsSettingsFamily();
   testsInformationFamily();
