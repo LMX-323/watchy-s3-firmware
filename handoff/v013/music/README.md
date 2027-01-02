@@ -73,3 +73,5 @@ No standalone PSRAM configuration, partition changes, NVS, flash or COM actions
 performed here. Local acceptance must compile default and enabled flag variants,
 verify speaker path, conservative volume, card VFS teardown and safe stop,
 then decide whether to enable. Test silence first, short synthetic tone later.
+
+Integrated empirical-battery builds allow TF shelf/playlist browsing with a valid estimated reserve >=20%, including stable ADC saturation; unknown or zero safety bars remain blocked offline. This does not unlock the playback hardware or change sensor/charging interlocks.

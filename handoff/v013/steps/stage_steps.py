@@ -14,12 +14,14 @@ def install(src: Path,target: Path):
     edit(src/'ui/mite_inspired/mite_ui.hpp','    uint32_t steps=0;','    uint32_t steps=0;\n    bool partialOnly=false; // bounded observation; never show as an all-day count on face\n    bool backgroundFace=false; // explicit sampled count; marker required on home')
     edit(src/'ui/mite_theme_stockface/home.cpp',' return s.stepsValid&&s.stepsFresh',' return (!s.partialOnly||s.backgroundFace)&&s.stepsValid&&s.stepsFresh')
     edit(src/'ui/mite_theme_stockface/home.cpp',' drawMetric(count,37,165,hpx);', ''' drawMetric(count,37,165,hpx);
- // A tiny tilde before observed sample counts distinguishes partial coverage.
+ // Legacy software observations retain the marker; native daily counts do not.
+#ifndef WATCHY_NATIVE422_DAILY
  if(s.partialOnly&&s.backgroundFace&&stepsValid(s)){
   mDisplay.drawLine(31,165,32,164,FOREGROUND_COLOR);
   mDisplay.drawLine(33,164,34,165,FOREGROUND_COLOR);
   mDisplay.drawPixel(35,164,FOREGROUND_COLOR);
- }''')
+ }
+#endif''')
     edit(src/'ui/mite_theme_zh/adapter.cpp','s.stepRunning?"计步中":"步"','s.stepRunning?"计步中":s.backgroundFace?"实验步数":s.partialOnly?"实验步数":"步"')
     return ' -DWATCHY_STEPS_RUNTIME=1'
 

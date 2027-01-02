@@ -20,12 +20,26 @@ void batteryStatusMark(int x,int y,int w,int h,uint16_t c,bool power){
  if(w<bw||h<bh)return;for(int i=0;i<bh;++i)for(int j=0;j<bw;++j)if((compact?small:big)[i][j]=='#')mDisplay.drawPixel(x+(w-bw)/2+j,y+(h-bh)/2+i,c);
 }
 void batteryArea(const State&s,SEG7Watchface&stock){""")
-    edit(s/'home.cpp',' if(bands){',' if(batteryPowerBadge(s))batteryStatusMark(158,80,26,10,c,true);\n else if(bands){')
+    # Main (stock and rounded clock) silhouette: two-pixel rounded border.
+    # Outer bounds and terminal stay fixed. At full fill the inner left and
+    # right margins are each two pixels, top/bottom each one pixel.
+    edit(s/'home.cpp',""" // Rounded-by-one-pixel silhouette, narrow single-weight border,
+ // three rectangular solid cells, and filled centred positive terminal.
+ mDisplay.drawFastHLine(156,77,29,c);mDisplay.drawFastHLine(156,92,29,c);
+ mDisplay.drawFastVLine(154,79,12,c);mDisplay.drawFastVLine(186,79,12,c);
+ mDisplay.drawPixel(155,78,c);mDisplay.drawPixel(185,78,c);
+ mDisplay.drawPixel(155,91,c);mDisplay.drawPixel(185,91,c);""",""" // Rounded two-pixel outline with unchanged external dimensions.
+ mDisplay.drawFastHLine(156,77,29,c);mDisplay.drawFastHLine(156,92,29,c);
+ mDisplay.drawFastHLine(155,78,31,c);mDisplay.drawFastHLine(155,91,31,c);
+ mDisplay.drawFastVLine(154,79,12,c);mDisplay.drawFastVLine(155,79,12,c);
+ mDisplay.drawFastVLine(185,79,12,c);mDisplay.drawFastVLine(186,79,12,c);""")
+    edit(s/'home.cpp','displayBatteryFill(s,26)','displayBatteryFill(s,25)')
+    edit(s/'home.cpp',' if(bands){',' if(batteryPowerBadge(s))batteryStatusMark(158,80,25,10,c,true);\n else if(bands){')
     edit(s/'home.cpp',"""  // Exact radio-style unknown mark inside the battery; empty means zero
   // known bars, not a missing observation. No guessed charge indicator.
   static const uint8_t q[]={0x6,0x9,0x1,0x2,0x4,0,0x6,0x6};
   for(int y=0;y<8;++y)for(int x=0;x<4;++x)
-   if(q[y]&(8u>>x))mDisplay.drawPixel(169+x,81+y,c);""",'  batteryStatusMark(158,80,26,10,c,false);')
+   if(q[y]&(8u>>x))mDisplay.drawPixel(169+x,81+y,c);""",'  batteryStatusMark(158,80,25,10,c,false);')
     edit(s/'original_draw.inc',' if(s.chargingKnown&&s.charging)mDisplay.drawBitmap(142,75,charge,16,18,FOREGROUND_COLOR);\n','')
     edit(s/'original_draw.inc',' if(displayBatteryKnown(s)){',' if(batteryPowerBadge(s))batteryStatusMark(163,78,27,11,FOREGROUND_COLOR,true);\n else if(displayBatteryKnown(s)){')
     edit(s/'original_draw.inc',' }else center("?",176,89,sm,16);',' }else batteryStatusMark(163,78,27,11,FOREGROUND_COLOR,false);')

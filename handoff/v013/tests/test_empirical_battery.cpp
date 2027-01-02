@@ -13,6 +13,17 @@ int main(){
  for(auto p:EmpiricalCurve)assert(empiricalPercent(p.mv)==p.pct);
  for(int mv=2100;mv<3209;++mv)assert(empiricalPercent(mv)<=empiricalPercent(mv+1));
  auto o=estimate(3134,4095);assert(o.pctKnown&&o.pct==100&&o.pctSaturated&&!o.known&&!o.calibrated);
+ // Saturation is display-only voltage information, but permits low-power
+ // TF browsing under the same >=20% empirical reserve as native steps.
+ assert(storageBrowsePower(false,o.known,o.bars,o.pctKnown,o.pct,o.pctSaturated));
+ assert(storageBrowsePower(true,false,0,false,0,false));
+ assert(!storageBrowsePower(false,false,0,false,0,false));
+ assert(!storageBrowsePower(false,true,0,true,100,false));
+ assert(!storageBrowsePower(false,false,0,true,19,false));
+ assert(storageBrowsePower(false,false,0,true,20,false));
+ assert(!storageBrowsePower(false,false,0,true,101,false));
+ assert(!storageBrowsePower(false,false,0,true,80,true));
+ assert(storageBrowsePower(false,true,2,false,0,false));
  auto j=record({},true,1798559160,o);assert(j.flags==13&&validJournal(j,{},true,1798559160));
  auto cache=cached(j,{},true,1798559219,false);assert(cache.pctKnown&&cache.pct==100&&cache.pctSaturated&&!cache.known);
  assert(!cached(j,{},true,1798559219,true).pctKnown&&!cached(j,{},true,1798559221,false).pctKnown);

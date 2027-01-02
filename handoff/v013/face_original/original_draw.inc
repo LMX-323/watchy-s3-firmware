@@ -9,7 +9,7 @@
 // are byte-identical to the SQFMI icons.h arrays; DSEG fonts reused unchanged.
 #include "original_charge.inc"
 bool merchantPartial(const StepsView&s){
-#ifdef WATCHY_STEPS_RUNTIME
+#if defined(WATCHY_STEPS_RUNTIME) && !defined(WATCHY_NATIVE422_DAILY)
  return s.partialOnly&&s.backgroundFace;
 #else
  (void)s;return false;

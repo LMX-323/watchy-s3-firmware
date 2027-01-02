@@ -8,5 +8,8 @@ assert 'host.deinit_p=sdmmc_host_deinit_slot' in card and 'cfg.format_if_mount_f
 assert 'GPIO_NUM_40,GPIO_MODE_INPUT' in card and 'failed_=true' in card
 assert 'musicRuntime.poll(musicBrowseAllowed(),musicAllowed(),!dirty' in ino
 assert 'case E::Dismiss:case E::EntryDismiss:dirty=true' in ino
+if 'batteryEstimateKnown' in ino:
+    assert 'battery::storageBrowsePower(sleep.usbConnected(),state.batteryBarsKnown,state.batteryBars,state.batteryEstimateKnown,state.batteryEstimatePct,state.batteryEstimateSaturated)' in ino
+    assert 'bool musicAllowed(){' in ino and '&&!ppgSchedule.interval()&&(sleep.usbConnected()||(state.batteryBarsKnown&&state.batteryBars>0))' in ino
 assert 'state.batteryUsbHost=liveBatteryUsb' in ino and 'const bool liveBatteryUsb=sleep.usbConnected();' in ino
 print('PASS direct Music grid/app, explicit navigation, independent audio gate, fixed slot cleanup, no formatting, popup dismissal')

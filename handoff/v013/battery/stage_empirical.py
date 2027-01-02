@@ -72,6 +72,13 @@ inline bool due(uint32_t now''')
     old='state.batteryBarsKnown'+('!=o.known||state.batteryBars!=o.bars||state.chargingKnown!=o.chargeKnown||state.charging!=o.charging' if fault else '==o.known&&state.batteryBars==o.bars&&state.chargingKnown==o.chargeKnown&&state.charging==o.charging')
     expr='state.batteryEstimateKnown!=o.pctKnown||state.batteryEstimatePct!=o.pct||state.batteryEstimateSaturated!=o.pctSaturated'
     p(ino,old,old+('||'+expr if fault else '&&!('+expr+')'))
+    # Media stage may be absent; affect only the browser/reader power gate,
+    # never playback, motor, PPG, charging or full-discharge interlocks.
+    entry=target/ino
+    if 'bool musicBrowseAllowed(){' in entry.read_text(encoding='utf8'):
+        old_gate='bool musicBrowseAllowed(){return enabled&&!renderFault&&!panel.fault()&&!patternMode&&!weatherBusy()&&!healthRuntime.awakeRequired()&&!stepRuntime.awakeRequired()&&!stepRuntime.unsafe()&&(sleep.usbConnected()||(state.batteryBarsKnown&&state.batteryBars>0))'
+        new_gate='bool musicBrowseAllowed(){return enabled&&!renderFault&&!panel.fault()&&!patternMode&&!weatherBusy()&&!healthRuntime.awakeRequired()&&!stepRuntime.awakeRequired()&&!stepRuntime.unsafe()&&battery::storageBrowsePower(sleep.usbConnected(),state.batteryBarsKnown,state.batteryBars,state.batteryEstimateKnown,state.batteryEstimatePct,state.batteryEstimateSaturated)'
+        p(ino,old_gate,new_gate)
     p(ino,'state.batteryBarsKnown=o.known;state.batteryBars=o.bars;','state.batteryEstimateKnown=o.pctKnown;state.batteryEstimatePct=o.pct;state.batteryEstimateSaturated=o.pctSaturated;state.batteryBarsKnown=o.known;state.batteryBars=o.bars;')
     p(ino,'(state.batteryBarsKnown||state.chargingKnown||(batteryRuntime.journal().flags&2u))','(state.batteryEstimateKnown||state.batteryBarsKnown||state.chargingKnown||(batteryRuntime.journal().flags&6u))')
     p(ino,'d.batteryBars=state.batteryBars;','d.batteryBars=state.batteryBars;d.estimateKnown=state.batteryEstimateKnown;d.estimatePct=state.batteryEstimatePct;d.estimateSaturated=state.batteryEstimateSaturated;')
