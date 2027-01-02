@@ -7,8 +7,8 @@
 #include <iterator>
 using namespace watchy;
 struct Model{
- bool isReading=false;watchy_ebook::Page p{};const char* message=nullptr;
- bool reading()const{return isReading;}watchy_ebook::Screen screen()const{return isReading?watchy_ebook::Screen::Reading:watchy_ebook::Screen::Shelf;} unsigned count()const{return 1;}unsigned focus()const{return 0;}
+ bool isReading=false,marked=false;watchy_ebook::Page p{};const char* message=nullptr;
+ bool reading()const{return isReading;}bool bookmarked()const{return marked;}watchy_ebook::Screen screen()const{return isReading?watchy_ebook::Screen::Reading:watchy_ebook::Screen::Shelf;} unsigned count()const{return 1;}unsigned focus()const{return 0;}
  const char* title()const{return "书架";}const char* bookTitle()const{return "西游记";}const char* detailText()const{return "100章";}const char* subtitle(unsigned)const{return "第一回 示例摘要";}
  const char* item(unsigned)const{return "西游记 Journey to the West";}const char* status()const{return message?message:isReading?"阅读中":"";}unsigned percent()const{return 42;}const watchy_ebook::Page& data()const{return p;}
 };
@@ -22,7 +22,11 @@ int main(int argc,char**argv){
  Model m;for(unsigned i=0;i<watchy_ebook::Rows;i++){auto& row=m.p.rows[i];for(unsigned j=0;j<12;j++)row.cells[row.count++]={0x4e2d,uint8_t(j*2)};}
  r=lab::renderEbook(m,frame);if(!r.rendered)fprintf(stderr,"bookshelf clip=%u static=%u side=%u\n",r.clippedPixels,r.missingStaticGlyphs,r.forbiddenCalls);assert(r.rendered);
  m.isReading=true;r=lab::renderEbook(m,frame);if(!r.rendered)fprintf(stderr,"page clip=%u static=%u side=%u\n",r.clippedPixels,r.missingStaticGlyphs,r.forbiddenCalls);assert(r.rendered);
- for(const char* msg: {"已保存","保存失败","已到历史起点","全书结束"}){m.message=msg;r=lab::renderEbook(m,frame);if(!r.rendered)fprintf(stderr,"status %s clip=%u static=%u\n",msg,r.clippedPixels,r.missingStaticGlyphs);assert(r.rendered&&!r.clippedPixels&&!r.missingStaticGlyphs&&!r.forbiddenCalls);}
+ // The bookmark changes only the small footer rectangle; body and progress remain byte-identical.
+ hal::Frame unmarked=frame;m.marked=true;r=lab::renderEbook(m,frame);assert(r.rendered);
+ unsigned ink=0;for(int y=0;y<200;++y)for(int x=0;x<200;++x){bool diff=frame.ink(x,y)!=unmarked.ink(x,y);if(diff){assert(x>=5&&x<=13&&y>=189&&y<=197);assert(frame.ink(x,y));++ink;}}
+ assert(ink>20&&ink<81);m.marked=false;
+ for(const char* msg: {"已保存","保存失败","已到历史起点","全书结束"} ){m.message=msg;r=lab::renderEbook(m,frame);if(!r.rendered)fprintf(stderr,"status %s clip=%u static=%u\n",msg,r.clippedPixels,r.missingStaticGlyphs);assert(r.rendered&&!r.clippedPixels&&!r.missingStaticGlyphs&&!r.forbiddenCalls);}
  // Render a mixed page with shared, supplementary, rare and unavailable characters.
  m.message=nullptr;m.p=watchy_ebook::Page{};
  const uint32_t mixed[]={0x4e2d,0x84cb,0xfe54,0x10ffff,'A','W'};

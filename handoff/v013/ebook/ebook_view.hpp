@@ -34,7 +34,13 @@ template<class Model> inline watchy::mite_zh::RenderReport renderEbook(Model& m,
   // Unchanged approved immersive page.
   for(unsigned i=0;i<watchy_ebook::Rows;++i){const auto& line=m.data().rows[i];for(unsigned j=0;j<line.count;++j)ebookGlyph(line.cells[j].cp,4+line.cells[j].column*8,2+i*17);}
   char pc[12];snprintf(pc,sizeof pc,"%u%%",m.percent());right(pc,194,197,Size::Small,140);
-  if(strcmp(m.status(),"阅读中")&&*m.status())ebookLine(m.status(),5,181,16);
+  const bool marked=m.bookmarked();
+  if(marked){
+   // A native filled 9×9 five-point star, entirely in the vacant footer.
+   static constexpr uint16_t star[9]={0x010,0x010,0x038,0x1ff,0x0fe,0x07c,0x07c,0x0ee,0x082};
+   for(unsigned y=0;y<9;++y)for(unsigned x=0;x<9;++x)if(star[y]&(0x100u>>x))d.drawPixel(5+x,189+y,FOREGROUND_COLOR);
+  }
+  if(strcmp(m.status(),"阅读中")&&*m.status())ebookLine(m.status(),marked?20:5,181,marked?14:16);
  }else{
   label(icon_left,"返回",false,false);label(icon_up,"上",true,false);label(icon_down,"下",true,true);label(icon_checkmark,"选择",false,true);
   center(m.title(),100,17,Size::Small,94);

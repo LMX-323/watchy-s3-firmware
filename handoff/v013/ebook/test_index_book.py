@@ -14,4 +14,9 @@ with TemporaryDirectory() as d:
  except FileExistsError:pass
  else:raise AssertionError('index overwrites existing file')
  assert p.read_bytes()==raw
+ q=Path(d)/'prefixed.txt'
+ q.write_text('正文 第一章 开篇\n第一回合只是正文。\n正文 第二章 次章\n正文 第三章 末章\n',encoding='utf-8')
+ # Explicit style also covers small files; auto detection needs enough evidence.
+ qidx=Path(str(q)+'.wci');assert make_index(q,qidx,style='prefixed')[0]==3
+ data2=qidx.read_bytes();first=struct.unpack('<I96sI',data2[28:132]);assert q.read_bytes()[first[0]:].startswith('第一章'.encode())
  print('PC index numbering, offsets, CRC and exclusive create PASS')
