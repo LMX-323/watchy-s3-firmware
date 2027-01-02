@@ -51,6 +51,10 @@ def prepare(opt,acc,fs):
     if 'trace' not in d:return dict(reason=d['reason'],data_valid=False)
     x,y,pred=d.pop('trace');d.pop('period_trace',None)
     off=d.get('segment_offset',0);acc=np.asarray(acc,float)[off:off+len(y)]
+    return prepare_waveform(d,x,y,pred,acc,fs,off)
+
+def prepare_waveform(d,x,y,pred,acc,fs,off=0):
+    # Features from an already validated contiguous HR-only waveform.
     mo,shape=reliability(y,acc,fs)
     pk,z=observed(y,fs);ticks=np.array([p[0] for p in pk],int);w0=np.array([p[1] for p in pk],float);paired=np.array([p[2] for p in pk],bool)
     regions=weighted_count(y,fs)
@@ -96,7 +100,7 @@ def weighted_counts(feat,q):
     bonus=float(np.sum(w-1))
     return dict(count=v,raw=raw,eff_s=eff,shape_rel=rel,bonus=bonus,count_spread=float(spread),n_lobes=len(regs))
 
-def evaluate(feat,strength=1.6,blend=0.,threshold=.26,agree=18.,support_threshold=.30,trace=False):
+def evaluate(feat,strength=1.6,blend=0.,threshold=.26,agree=18.,support_threshold=.30,trace=False,period_prior=None):
     r=dict(candidate_bpm=None,reason='window',research_only=True,support='none')
     if not feat.get('data_valid'):r['reason']=feat['reason'];return r
     n=feat['n'];fs=feat['fs'];ticks=feat['ticks'];p=feat['paired'];w=feat['w0'];bpms=feat['bpms'];Ts=feat['Ts']
@@ -148,6 +152,11 @@ def evaluate(feat,strength=1.6,blend=0.,threshold=.26,agree=18.,support_threshol
     # when many high-quality overlapping lobes were observed and the interval
     # method shows the expected approximate harmonic.
     fused=curve*(1+strength_count*prior)
+    if period_prior is not None:
+        pp=np.asarray(period_prior,float)
+        if pp.shape!=fused.shape or not np.isfinite(pp).all() or np.any(pp<=0):
+            raise ValueError('invalid period prior')
+        fused=fused*pp
     k=int(np.argmax(fused));chain,m,ww,cover,eff,direct=fits[k];ts=ticks[chain]
     score=float(curve[k]);rate=None
     if len(ts)>=2:
