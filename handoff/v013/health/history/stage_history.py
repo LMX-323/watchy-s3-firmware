@@ -30,9 +30,11 @@ def install(work):
  patch(ad,'case Action::Previous:return icon_up;case Action::Next:return icon_down;','case Action::Previous:case Action::HealthPrevious:return icon_up;case Action::Next:case Action::HealthNext:return icon_down;')
  patch(ad,'case Action::TurnNotifyOn:case Action::TurnNotifyOff:return icon_switch;','case Action::TurnNotifyOn:case Action::TurnNotifyOff:case Action::HealthBgOn:case Action::HealthBgOff:return icon_switch;')
  patch(ad,'void health(const HealthView&h){','#include "health_history_ui.inc"\nvoid health(const HealthView&h){')
- patch(ad,'title(h.synthetic?"健康 · 模拟":"健康");','title(h.synthetic?"健康 · 模拟":"健康 1/2");')
+ patch(ad,'title(h.synthetic?"健康 · 模拟":"健康");','healthHeader(h.synthetic,1);')
  patch(ad,'BG %um / UP DN','BG %um')
  patch(ad,'BG OFF / UP DN','BG OFF')
+ patch(ad,'center("非医疗 仅参考",100,171,sm);return;','center("仅参考",100,171,sm);return;')
+ patch(ad,'if(!ref)center("非医疗 仅参考",100,171,sm);','if(!ref)center("仅参考",100,171,sm);')
  patch(ad,'case mite::Page::Health:health(p.health);break;',
        'case mite::Page::Health:if(st.healthPage)healthHistory(p.health,p.healthHistory?*p.healthHistory:lab::healthhist::View{});else health(p.health);break;')
  ino=target/'Zhiyu.ino'
