@@ -28,20 +28,20 @@ def file_info(path):
     return total,checksum,sha.hexdigest()
 
 class Transfer:
-    def __init__(self, serial, deadline=3600):
-        self.serial=serial;self.deadline=time.monotonic()+deadline;self.buf=bytearray()
+    def __init__(self, serial, deadline=3600, segment=USB_SEGMENT):
+        self.serial=serial;self.deadline=time.monotonic()+deadline;self.buf=bytearray();self.segment=segment
     def request(self, command, timeout=8, match=None):
         op=command.split(' ',1)[0]
         # Only consume a reply belonging to the current operation. Late LIST
         # END/ACK responses must never be interpreted as a GET length.
         accepted={'OPEN':('OPEN OK',),'CLOSE':('CLOSE OK',),'LIST':('ENTRY ','LIST END'),
-                  'GET':('GET ',),'PUT':('PUT OK',),'COMMIT':('VERIFY ','COMMIT OK'),
-                  'CHECK':('VERIFY ','COMMIT OK','DELETE OK'),'DEL':('VERIFY ',),
+                  'GET':('GET ',),'PUT':('PUT OK',),'PUTR':('VERIFY ',),'CONT':('CONT OK',),'COMMIT':('VERIFY ','COMMIT OK'),
+                  'CHECK':('VERIFY ','PREFIX ','COMMIT OK','DELETE OK'),'DEL':('VERIFY ',),
                   'READ':('END ',),'MKDIR':('MKDIR OK',),'RENAME':('RENAME OK',),'ABORT':('ABORT OK',)}
         data=('TF '+command+'\n').encode('ascii')
-        if len(data)>USB_SEGMENT:
-            for offset in range(0,len(data),USB_SEGMENT):
-                segment=data[offset:offset+USB_SEGMENT]
+        if len(data)>self.segment:
+            for offset in range(0,len(data),self.segment):
+                segment=data[offset:offset+self.segment]
                 if self.serial.write(segment)!=len(segment):raise OSError('short serial write')
                 if offset+len(segment)<len(data):time.sleep(USB_GAP_SEC)
         elif self.serial.write(data)!=len(data):raise OSError('short serial write')
@@ -111,6 +111,35 @@ class Transfer:
             except Exception:pass
             raise
         return size,crc,sha
+    def put_resumable(self, source, destination):
+        """Repeat after reopening; full prefix CRC must match local source."""
+        source=Path(source);size,crc,sha=file_info(source)
+        token=hashlib.sha256((destination+'\0'+sha).encode('utf-8')).hexdigest()[:8]
+        answer=self.request(f'PUTR {hx(destination)} {size} {crc:08x} {token}')
+        while answer.startswith('VERIFY '):answer=self.request('CHECK')
+        op,n,c=answer.split();pos=int(n);prefix=int(c,16)
+        if op!='PREFIX' or not 0<=pos<=size:raise RuntimeError('invalid resume prefix')
+        with source.open('rb') as f:
+            todo=pos;verified=0
+            while todo:
+                part=f.read(min(65536,todo))
+                if not part:raise OSError('local file changed')
+                verified=binascii.crc32(part,verified);todo-=len(part)
+            if verified!=prefix:raise RuntimeError('existing partial does not match source prefix; no further write')
+            print(f'  verified resume {pos:,}/{size:,}',file=sys.stderr)
+            if self.request(f'CONT {pos} {prefix:08x}')!='CONT OK':raise RuntimeError('resume authorization failed')
+            printed=pos//(1024*1024)
+            while (part:=f.read(CHUNK)):
+                cmd=f'DATA {pos} {binascii.crc32(part):08x} {part.hex()}'
+                expected=f'ACK {pos+len(part)}'
+                try:self.request(cmd,match=lambda v:v==expected)
+                except TimeoutError:self.request(cmd,match=lambda v:v==expected)
+                pos+=len(part)
+                if pos//(1024*1024)!=printed:
+                    printed=pos//(1024*1024);print(f'  upload {pos:,}/{size:,}',file=sys.stderr)
+        if pos!=size:raise OSError('local file changed')
+        self.check(self.request('COMMIT'),'COMMIT OK',size)
+        return size,crc,sha
     def get(self, remote, destination):
         destination=Path(destination);part=destination.with_name(destination.name+'.watchy-part')
         if destination.exists() or part.exists():raise FileExistsError('refusing overwrite of local target or partial')
@@ -154,7 +183,7 @@ class Transfer:
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--port',required=True)
     cmds=p.add_subparsers(dest='cmd',required=True)
-    for name,fields in [('list',['directory']),('mkdir',['directory']),('put',['source','destination']),('get',['source','destination']),('delete',['source','archived']),('rename',['source','destination'])]:
+    for name,fields in [('list',['directory']),('mkdir',['directory']),('put',['source','destination']),('resume',['source','destination']),('get',['source','destination']),('delete',['source','archived']),('rename',['source','destination'])]:
         a=cmds.add_parser(name)
         for field in fields:a.add_argument(field)
         if name in ('delete','rename'):a.add_argument('--confirm',action='store_true',help='explicit local confirmation for the exact selected file')
@@ -173,6 +202,7 @@ def main(argv=None):
             for kind,n,f in t.list(args.directory):print(f'{kind}\t{n}\t{f}')
         elif args.cmd=='mkdir':t.mkdir(args.directory)
         elif args.cmd=='put':print('Verified upload',t.put(args.source,args.destination))
+        elif args.cmd=='resume':print('Verified resumable upload',t.put_resumable(args.source,args.destination))
         elif args.cmd=='get':print('Verified archive',t.get(args.source,args.destination))
         elif args.cmd=='delete':print('Verified exact deletion',t.delete(args.source,args.archived,args.confirm))
         elif args.cmd=='rename':t.rename(args.source,args.destination,args.confirm)

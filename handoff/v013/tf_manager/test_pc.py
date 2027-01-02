@@ -22,6 +22,10 @@ class Fake:
             if b:ans=f'DATA {i} {binascii.crc32(b):08x} {b.hex()}'
             else:ans=f'END {binascii.crc32(self.data):08x}'
         elif op=='PUT':ans='PUT OK';self.offset=0
+        elif op=='PUTR':self.offset=17;self.check='PREFIX 17 '+f'{binascii.crc32(self.data[:17]):08x}';ans='VERIFY 0'
+        elif op=='CONT':
+            assert int(cmd[2])==self.offset and int(cmd[3],16)==binascii.crc32(self.data[:self.offset])
+            self.check='COMMIT OK';ans='CONT OK'
         elif op=='DATA':
             i,c,b=int(cmd[2]),int(cmd[3],16),bytes.fromhex(cmd[4])
             assert i==self.offset and binascii.crc32(b)==c
@@ -42,6 +46,7 @@ class Test(unittest.TestCase):
             p=pathlib.Path(p);source=p/'a.txt';source.write_bytes(data)
             dest=p/'b.txt';serial=Fake(data);t=Transfer(serial);t.open()
             self.assertEqual(t.put(source,'/Books/中文.txt'),file_info(source))
+            self.assertEqual(t.put_resumable(source,'/Books/resume.txt'),file_info(source))
             self.assertEqual(t.get('/Books/中文.txt',dest),file_info(source))
             self.assertEqual(dest.read_bytes(),data)
             with self.assertRaises(FileExistsError):t.get('/Books/中文.txt',dest)

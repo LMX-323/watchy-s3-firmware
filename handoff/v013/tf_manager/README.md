@@ -27,3 +27,5 @@ Target SDK and physical transfer acceptance are independent; do not claim measur
 
 The PC sends long command frames in 128-byte segments with short pacing gaps; this avoids the observed HWCDC receive-ring overrun during physical 384-byte payload transfers. Listing returns absolute card paths.
 Daily target reserves a 2048-byte HWCDC RX queue before Serial.begin; older 256-byte RX queues require host pacing.
+
+For a large file use `resume SOURCE /Books/name.txt`. An interrupted upload retains its hidden uniquely tokened partial. Reissue the same source and destination after reconnect; the complete persisted prefix is checked on-device and against the source before append. The target only appears after full length and CRC readback. A different source, prefix mismatch, or existing final file fails closed. Never overwrite or silently remove a partial.

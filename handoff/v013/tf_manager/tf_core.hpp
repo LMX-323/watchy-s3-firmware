@@ -75,16 +75,16 @@ inline bool regular(const char*p,uint32_t&n){
 }
 class Core {
 public:
- enum class Mode{None,Upload,Verify,Download,DeleteCheck};
+ enum class Mode{None,Upload,Verify,Download,DeleteCheck,ResumeCheck,ResumeReady};
 private:
  char root_[Path+1], final_[2*Path+20]{}, temp_[2*Path+20]{};
  uint8_t work_[4096]{};
  FILE*f_=nullptr;Mode mode_=Mode::None;uint32_t size_=0,pos_=0,wanted_=0,c_=~0u,seed_=0;
- uint32_t prevPos_=UINT32_MAX,prevCRC_=0,prevLen_=0;
+ uint32_t prevPos_=UINT32_MAX,prevCRC_=0,prevLen_=0,resumeBytes_=0;
  bool active_=false;uint32_t started_=0,last_=0;
  bool full(const char*p,char*b){return snprintf(b,2*Path+20,"%s%s",root_,p)<int(2*Path+20);}
  bool closeFile(){if(!f_)return true;bool ok=fclose(f_)==0;f_=nullptr;return ok;}
- void clear(){closeFile();mode_=Mode::None;size_=pos_=0;prevPos_=UINT32_MAX;}
+ void clear(){closeFile();mode_=Mode::None;size_=pos_=resumeBytes_=0;prevPos_=UINT32_MAX;}
  bool newTemp(){
   if(!absent(final_))return false;
   const char* slash=strrchr(final_,'/');if(!slash)return false;
@@ -124,6 +124,36 @@ public:
   const char* op=a[0];if(!op){out("TF ERR SYNTAX");return;}
   char rel[Path+1],path[2*Path+20],line[Chunk*2+128];uint32_t n=0,q=0,r=0;
   if(!strcmp(op,"ABORT")&&count==1){clear();out("TF ABORT OK");return;}
+  // Explicit resumable transfer: token names only a hidden temp file.
+  // Never modify an existing final file. Host must confirm the exact
+  // persisted prefix CRC and length before any further bytes are written.
+  if(!strcmp(op,"PUTR")&&count==5&&mode_==Mode::None&&pathHex(a[1],rel,false)&&number(a[2],n)&&n<=MaxFile&&number(a[3],q,16)&&number(a[4],r,16)&&full(rel,final_)){
+   if(!absent(final_)){out("TF ERR EXISTS");return;}
+   const char* slash=strrchr(final_,'/');if(!slash){out("TF ERR PATH");return;}
+   int k=snprintf(temp_,sizeof temp_,"%.*s/.watchy-resume-%08lx.part",int(slash-final_),final_,(unsigned long)r);
+   if(k<0||k>=int(sizeof temp_)){out("TF ERR PATH");return;}
+   if(absent(temp_)){int fd=::open(temp_,O_WRONLY|O_CREAT|O_EXCL,0600);if(fd<0){out("TF ERR CREATE");return;}if(::close(fd)){out("TF ERR CREATE CLOSE");return;}}
+   uint32_t actual=0;if(!regular(temp_,actual)||actual>n){out("TF ERR RESUME LENGTH");return;}
+   f_=fopen(temp_,"rb");if(!f_){out("TF ERR RESUME OPEN");return;}
+   size_=n;resumeBytes_=actual;pos_=0;wanted_=q;c_=~0u;mode_=Mode::ResumeCheck;prevPos_=UINT32_MAX;
+   out("TF VERIFY 0");return;
+  }
+  if(!strcmp(op,"CHECK")&&count==1&&mode_==Mode::ResumeCheck){
+   const size_t z=resumeBytes_-pos_<sizeof work_?resumeBytes_-pos_:sizeof work_;
+   if(z&&fread(work_,1,z,f_)!=z){clear();out("TF ERR RESUME READ");return;}
+   c_=crc(c_,work_,z);pos_+=z;
+   if(pos_==resumeBytes_){
+    if(!closeFile()){clear();out("TF ERR RESUME CLOSE");return;}
+    mode_=Mode::ResumeReady;snprintf(line,sizeof line,"TF PREFIX %lu %08lx",(unsigned long)pos_,(unsigned long)(~c_));out(line);return;
+   }
+   snprintf(line,sizeof line,"TF VERIFY %lu",(unsigned long)pos_);out(line);return;
+  }
+  if(!strcmp(op,"CONT")&&count==3&&mode_==Mode::ResumeReady&&number(a[1],n)&&number(a[2],q,16)){
+   uint32_t actual=0;
+   if(n!=pos_||q!=(~c_)||!absent(final_)||!regular(temp_,actual)||actual!=n){clear();out("TF ERR PREFIX");return;}
+   f_=fopen(temp_,"ab");if(!f_){clear();out("TF ERR RESUME APPEND");return;}
+   mode_=Mode::Upload;prevPos_=UINT32_MAX;out("TF CONT OK");return;
+  }
   if(!strcmp(op,"PUT")&&count==4&&mode_==Mode::None&&pathHex(a[1],rel,false)&&number(a[2],n)&&n<=MaxFile&&number(a[3],q,16)&&full(rel,final_)){
    if(!newTemp()){out("TF ERR CREATE");return;}size_=n;pos_=0;c_=~0u;wanted_=q;mode_=Mode::Upload;prevPos_=UINT32_MAX;seed_+=32;out("TF PUT OK");return;
   }

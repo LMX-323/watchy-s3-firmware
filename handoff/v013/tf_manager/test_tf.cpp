@@ -54,6 +54,24 @@ int main(){
  {std::ofstream o(newest,std::ios::trunc);o<<"short";}
  auto bad=run(c,"CHECK");assert(bad=="TF ERR READBACK"||bad=="TF ERR VERIFY/COMMIT");assert(!fs::exists(dir/p.substr(1)));
  c.end();c.begin(0,200);
+ // Resume a verified prefix after disconnect, reject a wrong checksum,
+ // and never overwrite an existing target or an unrelated partial file.
+ const std::string rp="/Books/resume.txt",rh=hex(rp);
+ const std::string first=data.substr(0,9),rest=data.substr(9);
+ const std::string putr="PUTR "+rh+" "+std::to_string(data.size())+" "+checksum(data)+" deadbeef";
+ expect(c,putr,"TF VERIFY 0");expect(c,"CHECK","TF PREFIX 0 00000000");expect(c,"CONT 0 00000000","TF CONT OK");
+ expect(c,"DATA 0 "+checksum(first)+" "+hex(first),"TF ACK 9");c.end();c.begin(0,300);
+ expect(c,putr,"TF VERIFY 0");expect(c,"CHECK","TF PREFIX 9 "+checksum(first));
+ expect(c,"CONT 9 00000000","TF ERR PREFIX");assert(!fs::exists(dir/rp.substr(1)));
+ expect(c,putr,"TF VERIFY 0");expect(c,"CHECK","TF PREFIX 9 "+checksum(first));expect(c,"CONT 9 "+checksum(first),"TF CONT OK");
+ expect(c,"DATA 9 "+checksum(rest)+" "+hex(rest),"TF ACK "+std::to_string(data.size()));
+ expect(c,"COMMIT","TF VERIFY 0");c.end();c.begin(0,301);
+ expect(c,putr,"TF VERIFY 0");expect(c,"CHECK","TF PREFIX "+std::to_string(data.size())+" "+checksum(data));
+ expect(c,"CONT "+std::to_string(data.size())+" "+checksum(data),"TF CONT OK");
+ expect(c,"COMMIT","TF VERIFY 0");expect(c,"CHECK","TF COMMIT OK");
+ {std::ifstream f(dir/rp.substr(1));std::string x((std::istreambuf_iterator<char>(f)),{});assert(x==data);}
+ expect(c,putr,"TF ERR EXISTS");
+ c.end();c.begin(0,550);
  // Force a genuine storage short write / buffered sync failure.
  struct rlimit before{};assert(getrlimit(RLIMIT_FSIZE,&before)==0);auto lim=before;lim.rlim_cur=1;signal(SIGXFSZ,SIG_IGN);assert(setrlimit(RLIMIT_FSIZE,&lim)==0);
  expect(c,put,"TF PUT OK");expect(c,payload,ack);auto failed=run(c,"COMMIT");
