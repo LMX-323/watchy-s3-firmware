@@ -3,7 +3,10 @@
 import sys
 from pathlib import Path
 root=Path(sys.argv[1]);s=(root/'Zhiyu/Zhiyu.ino').read_text();flags=(root/'include_flags.txt').read_text()
-assert s.count('sleep.trySleep(panel.readyForSleep(),idle,displayedEpoch,powerBeforeSleep);')==1
+if '-DWATCHY_PPG_D8B_LITE=1' in flags.split():
+    assert s.count('sleep.trySleep(panel.readyForSleep(),idle&&!ppgSchedule.awaitingPublication(sleep.epoch()),displayedEpoch,powerBeforeSleep,healthEarlyWake(sleep.epoch()));')==1
+else:
+    assert s.count('sleep.trySleep(panel.readyForSleep(),idle,displayedEpoch,powerBeforeSleep);')==1
 if 'timing::Runtime timingOwner;' in s:
     assert 'lab::sleep.begin();\n  lab::restoreTiming();\n  lab::restorePower();' in s
 else: assert 'lab::sleep.begin();\n  lab::restorePower();' in s

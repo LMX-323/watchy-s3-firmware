@@ -179,6 +179,10 @@ if args.daily:
     install_tf_manager(args.work)
     from health.history.stage_history import install as install_history
     install_history(args.work)
+    if not args.ppg_capture:
+        from health.stage_d8b_daily import install as install_d8b, patch_entry as patch_d8b_entry
+        flags+=install_d8b(target)
+        patch_d8b_entry(target/'Zhiyu.ino')
 
 link_flags=(args.work/'wifi_link_flags.txt').read_text(encoding='utf-8') if args.wifi_runtime else '-Wl,--wrap=nvs_flash_init'
 (args.work/'link_flags.txt').write_text(link_flags,encoding='utf-8')

@@ -23,7 +23,7 @@ assert 'if(!maxStop())' in p and 'motion_.motionStop()' in p
 assert 'pending_.ratioValid||wristEstimator()' in p
 assert 'estimate(diag_.quality,diag_.detail,weak,irMotionQuiet_)' in p
 assert 'if(optical.valid&&lowMotion_.independent(optical.bpm,false))' in p
-assert 'if(healthBackgroundActive)ppgSchedule.accept' in s and 'if(healthManualActive&&v.ratioMilli)ppgSchedule.verifyManual' in s
+assert ('if(healthBackgroundActive)ppgSchedule.accept' in s or 'if(healthBackgroundActive)accepted=ppgSchedule.accept' in s) and 'if(healthManualActive&&v.ratioMilli)ppgSchedule.verifyManual' in s
 assert s.count('v.spo2ReferencePct=spo2ref::referencePercentMilli(v.ratioMilli)')==2
 assert 'esp_sleep_enable_' not in p and 'esp_deep_sleep_' not in p
 print('PASS staged actual manual-only weak/IR/ADC, no USB start, independent optical R for wrist, non-medical reference and cache guard, 20s/LED/stop invariants')

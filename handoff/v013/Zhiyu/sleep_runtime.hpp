@@ -19,7 +19,9 @@ constexpr uint32_t kTimerWindow = 3000;   // allow native CDC enumeration; rende
 constexpr uint32_t kKeyWindow = 20000;    // maintenance access after a key wake
 constexpr uint32_t kUsbGuard = 20000;     // host detect may briefly disappear
 constexpr uint32_t kMagic = 0x57593132u; // WY12
-constexpr uint32_t kVersion = 1;
+constexpr uint32_t kVersion = 2;
+constexpr uint64_t kQuarter = 15ULL*kMinute;
+constexpr uint64_t kPpgPrewakeLead = 20ULL*kSecond;
 
 inline bool validEpoch(uint64_t epoch) { return epoch >= kMinEpoch && epoch < kMaxEpoch; }
 inline bool validUs(uint64_t us) { return validEpoch(us / kSecond); }
@@ -52,7 +54,7 @@ struct Retained {
   uint32_t seq;
   uint32_t flags; // 1 = user opted into sleep
   uint64_t startUs;
-  uint64_t targetUs;  // exact next UTC minute
+  uint64_t targetUs;  // exact next UTC minute, or authorized quarter prewake
   uint64_t syncEpoch; // last explicit reference (diagnostic only)
   uint32_t crc;
   uint32_t reserved;
@@ -73,6 +75,16 @@ inline uint64_t nextMinute(uint64_t nowUs) {
   const uint64_t next = (nowUs / kMinute + 1) * kMinute;
   return validUs(next) ? next : 0;
 }
+// An early target is admissible only before a quarter boundary and only
+// exactly 20 seconds before that *next* minute; an arbitrary timer request
+// cannot change the normal cadence or retention plausibility bounds.
+inline bool prewakeTarget(uint64_t nowUs,uint64_t targetUs) {
+  const uint64_t minute=nextMinute(nowUs);
+  return minute&&minute%kQuarter==0&&targetUs==minute-kPpgPrewakeLead&&targetUs>nowUs;
+}
+inline bool validTarget(uint64_t nowUs,uint64_t targetUs) {
+  return targetUs>nowUs&&(targetUs==nextMinute(nowUs)||prewakeTarget(nowUs,targetUs));
+}
 inline Retained record(uint32_t seq, uint64_t nowUs, uint64_t targetUs, uint64_t syncEpoch) {
   Retained r{};
   r.magic=kMagic; r.version=kVersion; r.seq=seq; r.flags=1;
@@ -83,8 +95,7 @@ inline Retained record(uint32_t seq, uint64_t nowUs, uint64_t targetUs, uint64_t
 inline bool validRecord(const Retained& r) {
   return r.magic == kMagic && r.version == kVersion &&
          r.flags == 1 && r.seq != 0 && r.reserved == 0 &&
-         validUs(r.startUs) && r.targetUs == nextMinute(r.startUs) &&
-         r.targetUs > r.startUs && validEpoch(r.syncEpoch) &&
+         validUs(r.startUs) && validTarget(r.startUs,r.targetUs) && validEpoch(r.syncEpoch) &&
          r.syncEpoch <= r.startUs / kSecond &&
          r.crc == crc32(reinterpret_cast<const uint8_t*>(&r), offsetof(Retained, crc));
 }
@@ -196,13 +207,20 @@ public:
 struct Gate {
   bool enabled=false, trusted=false, panelReady=false, uiIdle=false;
   bool keysReleased=false, usbClear=false, graceDone=false;
-  uint64_t nowUs=0, renderedEpoch=0;
+  uint64_t nowUs=0, renderedEpoch=0, prewakeEpoch=0;
 };
 inline uint64_t sleepTarget(const Gate& g) {
   if (!g.enabled || !g.trusted || !g.panelReady || !g.uiIdle ||
       !g.keysReleased || !g.usbClear || !g.graceDone || !validUs(g.nowUs) ||
       !validEpoch(g.renderedEpoch) || g.renderedEpoch / 60 != g.nowUs / kMinute) return 0;
-  const uint64_t target=nextMinute(g.nowUs);
+  uint64_t target=nextMinute(g.nowUs);
+  // Request is passed only from an enabled/verified PPG schedule after its
+  // independent battery/owner gates. On malformed or already elapsed early
+  // requests retain the ordinary next minute rather than invent a timer.
+  if(validEpoch(g.prewakeEpoch)){
+    const uint64_t early=g.prewakeEpoch*kSecond;
+    if(prewakeTarget(g.nowUs,early)&&early-g.nowUs>=250000u)target=early;
+  }
   // A near-boundary short sleep would cost another boot and could skip a frame.
   return target>g.nowUs && target-g.nowUs>=250000u ? target : 0;
 }
@@ -402,6 +420,18 @@ public:
     return blocked_;
   }
   bool restored() const { return wokeValid_; }
+  bool prewakeRestored() const {
+    return wokeValid_ && wake_==Wake::Timer &&
+           sleepdetail::prewakeTarget(previous_.startUs,previous_.targetUs);
+  }
+  bool prewakeWindow(uint64_t now) const {
+    return prewakeRestored()&&now>=previous_.targetUs/sleepdetail::kSecond&&
+           now<sleepdetail::nextMinute(previous_.startUs)/sleepdetail::kSecond;
+  }
+  // Latest genuine GPIO observation; unlike keysAwaiting(), not true merely
+  // during normal timer-boot debounce before the first key can be dispatched.
+  bool observedKeysPressed() const {return rawLast_!=0;}
+
   uint32_t sleepSequence() const { return wokeValid_ ? previous_.seq : 0; }
   // Trust the already-validated sequence/wall times only. This is an observed
   // sleep window (includes entry/boot overhead), not measured deep-state time.
@@ -472,7 +502,7 @@ public:
     safetyLock_=true; refreshEnabled(); fault_=why;
     sleepdetail::rtcRecord.magic=0; activity(); checkpoint();
   }
-  bool wantsSleep(bool uiIdle,uint64_t renderedEpoch) {
+  bool wantsSleep(bool uiIdle,uint64_t renderedEpoch,uint64_t prewakeEpoch=0) {
     const uint32_t now=millis(); observeUsb(now);
     uint64_t us=0;
     sleepdetail::Gate g{};
@@ -480,7 +510,7 @@ public:
     g.keysReleased=keys_.releasedFor(now,80)&&!readRaw();
     g.usbClear=usbClear(now)&&Serial.available()==0;
     g.graceDone=graceDone(now);
-    g.nowUs=us; g.renderedEpoch=renderedEpoch;
+    g.nowUs=us; g.renderedEpoch=renderedEpoch; g.prewakeEpoch=prewakeEpoch;
     const bool wants=sleepdetail::sleepTarget(g)!=0;
     blocked_=wants?"panel-preparing":!g.uiIdle?"ui":!g.keysReleased?"keys":!g.usbClear?"usb":
       !g.graceDone?"grace":(!sleepdetail::validEpoch(g.renderedEpoch)||g.renderedEpoch/60!=g.nowUs/sleepdetail::kMinute)?"frame":"minute-boundary";
@@ -490,7 +520,7 @@ public:
   // the MCU and does not return. renderedEpoch MUST refer to the confirmed glass
   // frame, not merely a requested render. Only Home may be passed as uiIdle.
   bool trySleep(bool panelReady,bool uiIdle,uint64_t renderedEpoch=0,
-                void (*beforeEnter)(uint32_t)=nullptr) {
+                void (*beforeEnter)(uint32_t)=nullptr,uint64_t prewakeEpoch=0) {
     const uint32_t now=millis(); observeUsb(now);
     uint64_t us=0;
     const bool trusted=getTrustedWall(us);
@@ -499,7 +529,7 @@ public:
     g.keysReleased=keys_.releasedFor(now,80) && !readRaw();
     g.usbClear=usbClear(now) && Serial.available()==0;
     g.graceDone=graceDone(now);
-    g.nowUs=us; g.renderedEpoch=renderedEpoch;
+    g.nowUs=us; g.renderedEpoch=renderedEpoch; g.prewakeEpoch=prewakeEpoch;
     uint64_t target=sleepdetail::sleepTarget(g);
     if (!target) {
       blocked_=!g.panelReady?"panel":!g.uiIdle?"ui":!g.keysReleased?"keys":!g.usbClear?"usb":
@@ -527,8 +557,12 @@ public:
     if (!getTrustedWall(us) || us/sleepdetail::kMinute != renderedEpoch/60) {
       clearWakeSources(); restoreDigitalKeys(); activity(); return false;
     }
-    target=sleepdetail::nextMinute(us);
-    if (target<=us || target-us<250000u) {
+    g.nowUs=us;
+    const uint64_t rechecked=sleepdetail::sleepTarget(g);
+    // If the prewake deadline elapsed during mux/retention work, let the
+    // awake loop claim/consume it. Never silently replace that early timer
+    // with a minute timer while an immediately due attempt is pending.
+    if (rechecked!=target || !rechecked || target<=us || target-us<250000u) {
       clearWakeSources(); restoreDigitalKeys(); return false;
     }
     if (esp_sleep_enable_timer_wakeup(target-us)!=ESP_OK) { fail("timer-config"); return false; }
