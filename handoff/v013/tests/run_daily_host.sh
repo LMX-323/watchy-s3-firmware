@@ -34,6 +34,7 @@ done
 g++ -std=c++11 -O2 -Wall -Wextra -Imusic/mp3 music/mp3/test_mp3_stream.cpp music/mp3/dr_mp3_impl.cpp -o "$build/test"; "$build/test"
 python3 music/test_music_tool.py
 bash tests/test_ppg_runtime.sh
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -I"$stage/Zhiyu/src" -I"$stage/dep_src" health/daily_d8b/test_wrist_reference.cpp -o "$build/test"; "$build/test"
 bash tests/test_ppg_motion_timing.sh "$stage"
 bash tests/test_ppg_settling.sh "$stage"
 bash tests/test_ancs_privacy.sh

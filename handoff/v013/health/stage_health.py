@@ -16,22 +16,61 @@ def install(base, work, target):
     edit(target/'src/health.cpp','(source==Source::Physical&&!p.verifiedPhysical))return out;',
          '(source==Source::Physical&&!p.verifiedPhysical&&!p.experimentalPhysical))return out;')
     ui=work/'dep_src/ui/mite_inspired/mite_ui.hpp'
-    edit(ui,'    uint16_t bpm=0;','    uint16_t bpm=0,ratioMilli=0;\n    uint8_t backgroundMinutes=0;bool backgroundVerified=false,cachedResult=false;uint16_t sampleAgeMinutes=0;')
+    edit(ui,'struct HealthView {','enum class OxygenReference:uint8_t { None, FingerComparison, WristUncalibrated };\nstruct HealthView {')
+    edit(ui,'    uint16_t bpm=0;','    uint16_t bpm=0,ratioMilli=0;\n    uint8_t spo2ReferencePct=0; OxygenReference oxygenReference=OxygenReference::None; // non-medical experimental display only\n    uint8_t backgroundMinutes=0;bool backgroundVerified=false,cachedResult=false;uint16_t sampleAgeMinutes=0;')
     zh=work/'dep_src/ui/mite_theme_zh/adapter.cpp'
+    edit(zh,'#include "adapter.hpp"','#include "adapter.hpp"\n#include "ppg_reference_curve.hpp"')
+    edit(zh,'char b[24],o[18];const bool hr=bpmValid(h),ox=oxygenValid(h);',
+         'char b[40],o[18];const bool hr=bpmValid(h),ox=oxygenValid(h);\n const bool ref=hr&&!ox&&!h.synthetic&&(h.oxygenReference==OxygenReference::FingerComparison||h.oxygenReference==OxygenReference::WristUncalibrated)&&h.spo2ReferencePct&&h.spo2ReferencePct==lab::spo2ref::referencePercentMilli(h.ratioMilli);')
+    edit(zh,'if(ox)std::snprintf(o,sizeof o,"%u",unsigned(h.spo2Pct));',
+         'if(ox||ref)std::snprintf(o,sizeof o,"%u",unsigned(ox?h.spo2Pct:h.spo2ReferencePct));')
+    edit(zh,'center("血氧",148,65,body,90);','center(ref?"血氧参考":"血氧",148,65,body,90);')
     edit(zh,'}else center(h.phase==HealthPhase::Result&&!ox?"血氧未验证":status,100,141,sm);',
          '''}else if(h.phase==HealthPhase::Result&&!ox&&h.ratioMilli){
-  std::snprintf(b,sizeof b,"血氧未验证 R=%u.%03u",unsigned(h.ratioMilli/1000),unsigned(h.ratioMilli%1000));
+  const char* label=ref?(h.oxygenReference==OxygenReference::WristUncalibrated?"腕部未标定":"指腹参考"):"血氧未验证";
+  std::snprintf(b,sizeof b,"%s R=%u.%03u",label,unsigned(h.ratioMilli/1000),unsigned(h.ratioMilli%1000));
   center(b,100,141,sm);
- }else center(h.phase==HealthPhase::Result&&!ox?"仅心率 R--":status,100,141,sm);''')
+ }else center(h.phase==HealthPhase::Result&&!ox?"仅心率 R--":h.phase==HealthPhase::Off?"请用指腹测量":status,100,141,sm);''')
     edit(zh,' center("非医疗 仅参考",100,168,sm);', ''' if(h.backgroundVerified){
   if(h.backgroundMinutes)std::snprintf(b,sizeof b,"BG %um / UP DN",unsigned(h.backgroundMinutes));
   else std::snprintf(b,sizeof b,"BG OFF / UP DN");
  }else std::snprintf(b,sizeof b,"BG LOCK");
  if(h.cachedResult)std::snprintf(o,sizeof o,"%um",unsigned(h.sampleAgeMinutes));
  else o[0]=0;
- left(b,8,155,sm,184);if(o[0])right(o,192,155,sm,184);
+ left(b,8,155,sm,184);if(o[0])right(o,192,155,sm,132);
  center("非医疗 仅参考",100,171,sm);''')
-    return '-I'+str(target/'src')+' -DWATCHY_HEALTH_RUNTIME=1'
+    return '-I'+str(target/'src')+' -I'+str(target)+' -DWATCHY_HEALTH_RUNTIME=1'
+
+def patch_home(work):
+    # The final staged stockface has its 200x200 raster/metric helpers.
+    # Raw source-only PPG unit tests do not require the face overlay.
+    def edit(path,a,b):
+        text=path.read_text()
+        if text.count(a)!=1:raise SystemExit('health home drift: '+str(path)+': '+a[:80])
+        path.write_text(text.replace(a,b))
+    # Stock/rounded faces already have an HR/oxygen slot. Preserve clinical
+    # flags and geometry; prefix experimental oxygen with a compact tilde.
+    # Other merchant faces remain unchanged.
+    home=work/'dep_src/ui/mite_theme_stockface/home.cpp'
+    edit(home,'#include "../mite_theme_stockface/home.hpp"','#include "../mite_theme_stockface/home.hpp"\n#include "ppg_reference_curve.hpp"')
+    edit(home,'bool oxValid(const HealthView&h){return healthValid(h)&&h.spo2Valid&&h.spo2Pct>0&&h.spo2Pct<=100;}',
+         '''bool oxValid(const HealthView&h){return healthValid(h)&&h.spo2Valid&&h.spo2Pct>0&&h.spo2Pct<=100;}
+bool oxReference(const HealthView&h){
+ return hrValid(h)&&!oxValid(h)&&!h.synthetic&&
+  (h.oxygenReference==OxygenReference::FingerComparison||h.oxygenReference==OxygenReference::WristUncalibrated)&&
+  h.spo2ReferencePct&&h.spo2ReferencePct==lab::spo2ref::referencePercentMilli(h.ratioMilli);
+}''')
+    edit(home," if(c=='/')return (h+1)/3+2;", " if(c=='/')return (h+1)/3+2;\n if(c=='~')return 6;")
+    edit(home,"   afterSlash=true;\n  }else{", '''   afterSlash=true;
+  }else if(*t=='~'){
+   const int y=baseline-height/2;
+   mDisplay.drawLine(x+1,y,x+2,y-1,FOREGROUND_COLOR);
+   mDisplay.drawLine(x+3,y,x+4,y-1,FOREGROUND_COLOR);
+   p.all.add(x+1,y-1);p.all.add(x+4,y);
+  }else{''')
+    edit(home,'if(oxValid(h))std::snprintf(ox,sizeof ox,"%u",unsigned(h.spo2Pct));',
+         'if(oxValid(h))std::snprintf(ox,sizeof ox,"%u",unsigned(h.spo2Pct));\n else if(oxReference(h))std::snprintf(ox,sizeof ox,"~%u",unsigned(h.spo2ReferencePct));')
+    edit(home,'if(!oxValid(h))p.oxygen=Ink();','if(!oxValid(h)&&!oxReference(h))p.oxygen=Ink();')
 
 def patch_entry(path):
     # Run after steps overlay, since health shares StepRuntime for physical motion.
@@ -89,6 +128,7 @@ bool healthViewChanged(const mite::HealthView& a,const mite::HealthView& b){
     a.manualStartAllowed!=b.manualStartAllowed||a.sampleFresh!=b.sampleFresh||
     a.heartRateValid!=b.heartRateValid||a.spo2Valid!=b.spo2Valid||a.stopRequired!=b.stopRequired||
     a.bpm!=b.bpm||a.spo2Pct!=b.spo2Pct||a.ratioMilli!=b.ratioMilli||
+    a.spo2ReferencePct!=b.spo2ReferencePct||a.oxygenReference!=b.oxygenReference||
     a.backgroundMinutes!=b.backgroundMinutes||a.backgroundVerified!=b.backgroundVerified||
     a.cachedResult!=b.cachedResult||a.sampleAgeMinutes!=b.sampleAgeMinutes;
 }
@@ -104,6 +144,8 @@ void syncHealth(){
     if(healthMinuteSample.valid){
       v.phase=mite::HealthPhase::Result;v.signal=mite::Signal::Good;v.sampleFresh=v.heartRateValid=true;
       v.bpm=healthMinuteSample.bpm;v.ratioMilli=healthMinuteSample.ratio;
+      v.spo2ReferencePct=spo2ref::referencePercentMilli(v.ratioMilli);
+      if(v.spo2ReferencePct)v.oxygenReference=mite::OxygenReference::WristUncalibrated;
       v.cachedResult=true;v.sampleAgeMinutes=healthMinuteSample.ageMinutes;
     }
     v.manualStartAllowed=healthAllowed()&&!healthRuntime.awakeRequired();
@@ -112,6 +154,8 @@ void syncHealth(){
     if(current.valid){
       v.phase=mite::HealthPhase::Result;v.signal=mite::Signal::Good;v.sampleFresh=v.heartRateValid=true;
       v.bpm=current.bpm;v.ratioMilli=current.ratio;v.cachedResult=true;v.sampleAgeMinutes=current.ageMinutes;
+      v.spo2ReferencePct=spo2ref::referencePercentMilli(v.ratioMilli);
+      if(v.spo2ReferencePct)v.oxygenReference=mite::OxygenReference::WristUncalibrated;
     }
   }
   v.backgroundMinutes=ppgSchedule.interval();v.backgroundVerified=ppgSchedule.verified();
@@ -121,7 +165,7 @@ void syncHealth(){
   if(changed){
     nav.reconcile(state,peripherals);
     if(nav.state().page==mite::Page::Health||v.stopRequired||
-       (nav.state().page==mite::Page::Home&&(old.bpm!=v.bpm||old.sampleFresh!=v.sampleFresh||old.heartRateValid!=v.heartRateValid||old.spo2Valid!=v.spo2Valid)))dirty=true;
+       (nav.state().page==mite::Page::Home&&(old.bpm!=v.bpm||old.sampleFresh!=v.sampleFresh||old.heartRateValid!=v.heartRateValid||old.spo2Valid!=v.spo2Valid||old.spo2ReferencePct!=v.spo2ReferencePct||old.oxygenReference!=v.oxygenReference)))dirty=true;
   }
 }
 void stopHealthBackground(){
@@ -147,7 +191,7 @@ bool beginHealthMeasurement(bool bg){
   if(stepRuntime.running()||stepRuntime.unsafe()||!healthAllowed())return false;
   const auto adc=bg?ppg::AdcChoice::Auto:nextManualAdc;
   if(!bg)nextManualAdc=ppg::AdcChoice::Auto; // one physical session only
-  const bool ok=healthRuntime.start(millis(),true,!bg,adc);
+  const bool ok=healthRuntime.start(millis(),true,!bg,adc,bg?ppg::Purpose::WristBackground:ppg::Purpose::Finger);
   healthBackgroundActive=bg&&ok;healthManualActive=!bg&&ok;
   return ok;
 }
@@ -165,9 +209,12 @@ void healthBackgroundTick(uint64_t epoch){
   healthRuntime.poll(millis(),healthBackgroundActive?healthBackgroundAllowed():healthAllowed());
   if(!healthRuntime.active()&&(healthBackgroundActive||healthManualActive)){
     const auto& v=healthRuntime.view();
-    if(!healthRuntime.awakeRequired()&&v.sampleFresh&&v.heartRateValid&&v.ratioMilli&&healthRuntime.diagnostics().adcChoice==ppg::AdcChoice::Auto){
-      if(healthManualActive)ppgSchedule.verifyManual(epoch,v.bpm,v.ratioMilli,true);
-      ppgSchedule.accept(epoch,v.bpm,v.ratioMilli,true);saveHealthSchedule();
+    if(!healthRuntime.awakeRequired()&&v.sampleFresh&&v.heartRateValid&&healthRuntime.diagnostics().adcChoice==ppg::AdcChoice::Auto){
+      if(healthManualActive&&v.ratioMilli)ppgSchedule.verifyManual(epoch,v.bpm,v.ratioMilli,true);
+      // Cache only wrist results; a HR-only fuzzy result carries R=0 and no
+      // percentage, not a stale previous result or manually measured R.
+      if(healthBackgroundActive)ppgSchedule.accept(epoch,v.bpm,v.ratioMilli,true);
+      saveHealthSchedule();
     }
     healthBackgroundActive=healthManualActive=false;
   }
@@ -288,6 +335,8 @@ void action(uint8_t mask){''')
   Serial.printf("PPG phase=%u progress=%u fault=%u awake=%d shutdown_required=%d\\n",unsigned(hv.phase),unsigned(hv.progressPct),
     unsigned(healthRuntime.failure()),healthRuntime.awakeRequired(),hv.stopRequired);
   const auto& pd=healthRuntime.diagnostics();
+  Serial.printf("PPG OPT finger=%d verified=%d fifo=0x%02x red_code=%u ir_code=%u\\n",
+    pd.fingerProfile,pd.configVerified,unsigned(pd.fifoConfig),unsigned(pd.redCurrent),unsigned(pd.irCurrent));
   Serial.printf("PPG Q adc=0x%02x gain_changed=%u motion_missing=%u motion_gate=%u low_red=%u low_ir=%u high_red=%u high_ir=%u accepted=%u resets=%u longest=%u quality=%u\\n",
     unsigned(pd.adcConfig),unsigned(pd.gainChanged),unsigned(pd.motionMissing),unsigned(pd.motionGate),
     unsigned(pd.lowRed),unsigned(pd.lowIr),unsigned(pd.highRed),unsigned(pd.highIr),unsigned(pd.accepted),

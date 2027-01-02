@@ -14,7 +14,8 @@ namespace ppg {
 constexpr uint32_t Armed=0x50475031u;
 constexpr uint8_t Address=0x57,Part=0x15,Mode=0x09,LedRed=0x0c,LedIr=0x0d;
 enum class Failure:uint8_t{None,Unavailable,LowBattery,Motion,Driver,Contact,Signal,Timing,Timeout,Cancelled,StopUnverified};
-enum class AdcChoice:uint8_t{Auto,Fixed8,Fixed4};
+enum class AdcChoice:uint8_t{Auto,Fixed8,Fixed4,Vendor400Avg8,Vendor400Raw,Compare200Avg4,Compare50Raw,Compare200Low,Compare200Low4k,Compare200Low2k};
+enum class Purpose:uint8_t{LegacyDiagnostic,Finger,WristBackground,WristTrial};
 // Failure enum/number stays unchanged; detail distinguishes Timing and bus faults.
 enum class TimingDetail:uint8_t{None,PollLate,Ambient,PowerReady,Overflow,Pointer,FullAmbiguous,Backlog,NoData,WindowShort,WindowLong,StatusRead,PointerRead,FifoRead,ProvisionalShort,ProvisionalLong};
 enum class WindowBreak:uint8_t{Motion,Optical,Settling};
@@ -27,7 +28,8 @@ struct Diagnostics{
  uint16_t maxMotionGap=0,maxLoopGap=0,maxPollGap=0;
  uint8_t fifoMax=0;TimingDetail timing=TimingDetail::None;
  uint8_t settleChecks=0,settleRejects=0,settleRestarts=0;ProvisionalTrend lastSettle{},lastSettleRejected{};
- bool settlingManual=false;
+ bool settlingManual=false,fingerProfile=false,configVerified=false;
+ uint8_t fifoConfig=0,redCurrent=0,irCurrent=0;
 };
 }
 // Driver owns only MAX30102. Step owner handles BMA422 motion on same serial bus.
@@ -41,10 +43,13 @@ class PpgRuntime{
   ppgcap::Capture capture_{};
 #endif
   uint8_t weakStreak_=0;bool gainDone_=false,manual_=false;
-  ppg::MotionGate motionGate_{};
+  ppg::MotionGate motionGate_{};ppg::WristStillness wristStill_{};ppg::Low4kMotion lowMotion_{};
   watchy::mite::HealthView v_{};
-  watchy::health::Estimate pending_{};
+  watchy::health::Estimate pending_{};uint8_t pendingReference_=0;
   ppg::Failure failure_=ppg::Failure::None;
+  ppg::Purpose purpose_=ppg::Purpose::LegacyDiagnostic;
+  bool wristBackground()const{return purpose_==ppg::Purpose::WristBackground;}
+  bool wristEstimator()const{return wristBackground()||purpose_==ppg::Purpose::WristTrial;}
   bool active_=false,maxTouched_=false,motionTouched_=false,unsafe_=false;
   uint32_t start_=0,lastPoll_=0,lastData_=0,lastMotion_=0,result_=0,windowAt_=0,lastLoop_=0;
   bool seenMotion_=false,firstPoll_=true,firstLoop_=true,irMotionQuiet_=true,dropAfterMotion_=true,warmupFlush_=true,warmFrameSubmitted_=false;
@@ -53,6 +58,16 @@ class PpgRuntime{
   static constexpr uint32_t LimitMs=20000,FreshMs=60000;
   static constexpr uint32_t MinSample=12000,MaxSample=240000;
   static constexpr uint8_t AdcDefault=0x43,AdcHighGain=0x23,LedCurrent=0x26;
+  // High-current fingertip and separately authorized diagnostic profiles.
+  // 400 physical samples/s, 8:1 FIFO
+  // average preserves the 50-pair/s bounded recorder/estimator. No 400Hz raw claim.
+  static constexpr uint8_t VendorAdc=0x6f,VendorFIFO=0x60,VendorRed=90,VendorIr=80;
+  bool low2k()const{return diag_.adcConfig==0x0b;}
+  bool low4k()const{return diag_.adcConfig==0x2b||low2k();}
+  bool compare200()const{return diag_.adcChoice==ppg::AdcChoice::Compare200Avg4||diag_.adcChoice==ppg::AdcChoice::Compare200Low||diag_.adcChoice==ppg::AdcChoice::Compare200Low4k||low2k();}
+  bool compare50()const{return diag_.adcChoice==ppg::AdcChoice::Compare50Raw;}
+  bool vendor()const{return diag_.adcChoice==ppg::AdcChoice::Vendor400Avg8||rawVendor()||compare200()||compare50();}
+  bool rawVendor()const{return diag_.adcChoice==ppg::AdcChoice::Vendor400Raw;}
   static void inc(uint16_t& x){if(x!=UINT16_MAX)++x;}
   static void maxGap(uint16_t& x,uint32_t gap){x=std::max(x,uint16_t(std::min(gap,uint32_t(UINT16_MAX))));}
   void timing(ppg::TimingDetail d,uint32_t now,ppg::Failure failure=ppg::Failure::Timing){diag_.timing=d;finish(failure,now);}
@@ -74,9 +89,13 @@ class PpgRuntime{
     if(!maxStop())return false;
     retained_.complement=~ppg::Armed;retained_.armed=ppg::Armed;maxTouched_=true;
     uint8_t status[2]{};
-    return wr(2,0)&&wr(3,0)&&wr(4,0)&&wr(5,0)&&wr(6,0)&&wr(8,0)&&
-      wr(0x0a,diag_.adcConfig)&&wr(ppg::LedRed,LedCurrent)&&wr(ppg::LedIr,LedCurrent)&&read(0,status,2)&&
-      wr(ppg::Mode,3)&&check(ppg::Mode,3)&&check(0x0a,diag_.adcConfig)&&check(8,0)&&check(ppg::LedRed,LedCurrent)&&check(ppg::LedIr,LedCurrent);
+    const bool high=(diag_.fingerProfile||vendor()||wristBackground())&&diag_.adcChoice!=ppg::AdcChoice::Compare200Low&&!low4k();
+    const uint8_t fifo=(compare200()||wristBackground()||low4k())?0x40:high&&!rawVendor()&&!compare50()?VendorFIFO:0,red=low2k()?0x18:high?VendorRed:LedCurrent,ir=low2k()?0x18:high?VendorIr:LedCurrent;
+    diag_.fifoConfig=fifo;diag_.redCurrent=red;diag_.irCurrent=ir;
+    diag_.configVerified=wr(2,0)&&wr(3,0)&&wr(4,0)&&wr(5,0)&&wr(6,0)&&wr(8,fifo)&&
+      wr(0x0a,diag_.adcConfig)&&wr(ppg::LedRed,red)&&wr(ppg::LedIr,ir)&&read(0,status,2)&&
+      wr(ppg::Mode,3)&&check(ppg::Mode,3)&&check(0x0a,diag_.adcConfig)&&check(8,fifo)&&check(ppg::LedRed,red)&&check(ppg::LedIr,ir);
+    return diag_.configVerified;
   }
   bool changeGain(){
     // One bounded range change during warmup: same current, pulse width/rate.
@@ -97,10 +116,10 @@ class PpgRuntime{
       else if(reason==ppg::WindowBreak::Optical)inc(diag_.resetOptical);
       window_.clear();
     }
-    windowAt_=0;v_.progressPct=0;irMotionQuiet_=true;
+    windowAt_=0;v_.progressPct=0;irMotionQuiet_=true;wristStill_.reset();lowMotion_.reset();
     if(reason==ppg::WindowBreak::Motion)dropAfterMotion_=true;
   }
-  void clearResult(){v_.sampleFresh=v_.heartRateValid=v_.spo2Valid=false;v_.bpm=v_.spo2Pct=0;ratio_=0;v_.ratioMilli=0;}
+  void clearResult(){v_.sampleFresh=v_.heartRateValid=v_.spo2Valid=false;v_.bpm=v_.spo2Pct=v_.spo2ReferencePct=0;v_.oxygenReference=watchy::mite::OxygenReference::None;ratio_=0;v_.ratioMilli=0;}
   void finish(ppg::Failure reason,uint32_t now){
     active_=false;window_.clear();windowAt_=0;v_.progressPct=0;motionGate_.reset();
     const bool optical=maxStop();
@@ -115,8 +134,17 @@ class PpgRuntime{
       v_.sampleFresh=true;v_.heartRateValid=true;v_.bpm=pending_.bpm;
       // No physical calibration provenance exists for the final board/optical cover.
       // The v011 core can apply a verified physical Calibration when one is available;
-      // leave percentage invalid instead of substituting another sensor's coefficients.
+      // The separately labeled experimental number is never spo2Valid.
       ratio_=pending_.ratioValid?pending_.ratioMilli:0;v_.ratioMilli=ratio_;
+      if(ratio_&&pendingReference_&&diag_.configVerified){
+        if(purpose_==ppg::Purpose::Finger&&manual_&&diag_.adcConfig==0x2b&&diag_.fifoConfig==0x40&&diag_.redCurrent==0x26&&diag_.irCurrent==0x26){
+          v_.spo2ReferencePct=pendingReference_;
+          v_.oxygenReference=watchy::mite::OxygenReference::FingerComparison;
+        }else if(wristEstimator()){
+          v_.spo2ReferencePct=pendingReference_;
+          v_.oxygenReference=watchy::mite::OxygenReference::WristUncalibrated;
+        }
+      }
       result_=now;
     }else{
       v_.phase=reason==ppg::Failure::Cancelled&&done?watchy::mite::HealthPhase::Off:watchy::mite::HealthPhase::Fault;
@@ -129,7 +157,7 @@ class PpgRuntime{
     m.quiet=diag_.irQuiet;m.bpm=v_.heartRateValid?v_.bpm:0;m.ratio=ratio_;
     capture_.finish(now,done,m);
 #endif
-    pending_={};v_.manualStartAllowed=false;
+    pending_={};pendingReference_=0;v_.manualStartAllowed=false;
   }
   static uint32_t unpack(const uint8_t*p){return ((uint32_t(p[0])<<16)|(uint32_t(p[1])<<8)|p[2])&0x3ffffu;}
 public:
@@ -156,12 +184,28 @@ public:
     maxTouched_=true;finish(ppg::Failure::Cancelled,now);
   }
   void availability(bool canStart){v_.manualStartAllowed=canStart&&!awakeRequired();}
-  bool start(uint32_t now,bool allowed,bool manual=false,ppg::AdcChoice adc=ppg::AdcChoice::Auto){
+  bool start(uint32_t now,bool allowed,bool manual=false,ppg::AdcChoice adc=ppg::AdcChoice::Auto,ppg::Purpose purpose=ppg::Purpose::LegacyDiagnostic){
+    if((purpose==ppg::Purpose::WristBackground&&(manual||adc!=ppg::AdcChoice::Auto))||(purpose==ppg::Purpose::Finger&&!manual)||
+       (purpose==ppg::Purpose::WristTrial&&(!manual||(adc!=ppg::AdcChoice::Compare200Avg4&&adc!=ppg::AdcChoice::Compare200Low4k&&adc!=ppg::AdcChoice::Compare200Low2k)))||
+       unsigned(purpose)>unsigned(ppg::Purpose::WristTrial)||(adc==ppg::AdcChoice::Compare200Low2k&&purpose!=ppg::Purpose::WristTrial&&purpose!=ppg::Purpose::Finger))return false;
     if(awakeRequired()||!allowed||(!manual&&adc!=ppg::AdcChoice::Auto)||
-       (adc!=ppg::AdcChoice::Auto&&adc!=ppg::AdcChoice::Fixed8&&adc!=ppg::AdcChoice::Fixed4))return false;
-    clearResult();clearWindow();diag_={};diag_.adcChoice=adc;diag_.settlingManual=manual;
-    diag_.adcConfig=adc==ppg::AdcChoice::Fixed4?AdcHighGain:AdcDefault;
-    weakStreak_=0;gainDone_=adc!=ppg::AdcChoice::Auto;manual_=manual;motionGate_.reset();seenMotion_=false;firstPoll_=firstLoop_=true;dropAfterMotion_=warmupFlush_=true;warmFrameSubmitted_=false;
+       (adc!=ppg::AdcChoice::Auto&&adc!=ppg::AdcChoice::Fixed8&&adc!=ppg::AdcChoice::Fixed4&&adc!=ppg::AdcChoice::Vendor400Avg8&&adc!=ppg::AdcChoice::Vendor400Raw&&adc!=ppg::AdcChoice::Compare200Avg4&&adc!=ppg::AdcChoice::Compare50Raw&&adc!=ppg::AdcChoice::Compare200Low&&adc!=ppg::AdcChoice::Compare200Low4k&&adc!=ppg::AdcChoice::Compare200Low2k))return false;
+    if(adc==ppg::AdcChoice::Vendor400Avg8||adc==ppg::AdcChoice::Vendor400Raw||adc==ppg::AdcChoice::Compare200Avg4||adc==ppg::AdcChoice::Compare50Raw||adc==ppg::AdcChoice::Compare200Low||adc==ppg::AdcChoice::Compare200Low4k||adc==ppg::AdcChoice::Compare200Low2k){
+#if defined(WATCHY_PPG_CAPTURE) && defined(WATCHY_PPG_BATCH)
+      if(!capture_.batchArmed()||capture_.raw()!=(adc==ppg::AdcChoice::Vendor400Raw))return false;
+      if(adc==ppg::AdcChoice::Compare200Low2k&&capture_.meta().label!=(purpose==ppg::Purpose::Finger?ppgcap::Label::Fingertip:ppgcap::Label::Wrist))return false;
+#else
+      return false;
+#endif
+    }
+    clearResult();clearWindow();pendingReference_=0;diag_={};diag_.adcChoice=adc;diag_.settlingManual=manual;
+    // Matched fingertip comparison: 7.6mA/4096nA/200SPS average 4.
+    // Wrist: requested 4.8mA/2048nA/200SPS average 4, independent estimator.
+    // D8b is NOT active; retain bounded older wrist estimator until its port is verified.
+    // Fixed diagnostic profiles retain their original electrical settings.
+    diag_.fingerProfile=purpose==ppg::Purpose::Finger&&adc==ppg::AdcChoice::Auto;
+    diag_.adcConfig=(adc==ppg::AdcChoice::Compare200Low2k||purpose==ppg::Purpose::WristBackground)?0x0b:(adc==ppg::AdcChoice::Compare200Low4k||diag_.fingerProfile)?0x2b:compare200()?0x6b:compare50()?0x63:(vendor()||diag_.fingerProfile)?VendorAdc:(adc==ppg::AdcChoice::Fixed4?AdcHighGain:AdcDefault);
+    weakStreak_=0;gainDone_=diag_.fingerProfile||purpose==ppg::Purpose::WristBackground||adc!=ppg::AdcChoice::Auto;manual_=manual;purpose_=purpose;motionGate_.reset();seenMotion_=false;firstPoll_=firstLoop_=true;dropAfterMotion_=warmupFlush_=true;warmFrameSubmitted_=false;
 #ifdef WATCHY_PPG_CAPTURE
     capture_.begin(now,manual);
 #endif
@@ -188,14 +232,14 @@ public:
       return;
     }
     if(!safe){finish(ppg::Failure::LowBattery,now);return;}
-    if(uint32_t(now-start_)>=LimitMs){finish(ppg::Failure::Timeout,now);return;}
+    if(uint32_t(now-start_)>=(wristBackground()?14000u:vendor()?15000u:LimitMs)){finish(ppg::Failure::Timeout,now);return;}
     if(!firstLoop_)maxGap(diag_.maxLoopGap,uint32_t(now-lastLoop_));
     firstLoop_=false;lastLoop_=now;
     const uint32_t pollGap=now-lastPoll_;
-    const bool due=pollGap>=10; // same awake loop; no new task/timer or sensor rate
+    const bool due=pollGap>=(rawVendor()?5u:10u); // same awake loop; no new task/timer or sensor rate
     if(due&&!firstPoll_){
       maxGap(diag_.maxPollGap,pollGap);
-      if(pollGap>120){timing(ppg::TimingDetail::PollLate,now);return;}
+      if(pollGap>(rawVendor()?55u:120u)){timing(ppg::TimingDetail::PollLate,now);return;}
     }
     // Service the 25Hz accelerometer on every existing awake-loop call.
     // StepRuntime already limits DRDY retry to >=6ms and successful reads
@@ -217,6 +261,8 @@ public:
         const int change=std::abs(int(x)-motionX_)+std::abs(int(y)-motionY_)+std::abs(int(z)-motionZ_);
         const int total=std::abs(int(x)-anchorX_)+std::abs(int(y)-anchorY_)+std::abs(int(z)-anchorZ_);
         if(change>25||total>75)irMotionQuiet_=false;
+        if(wristEstimator())wristStill_.add(unsigned(change),unsigned(total));
+        if(low4k())lowMotion_.add(unsigned(change),unsigned(total),uint32_t(at-start_),x,y,z);
       }
       motionX_=x;motionY_=y;motionZ_=z;
       if(!motionGate_.update(a)){
@@ -234,6 +280,7 @@ public:
     }else if(!mv){motionGate_.reset();clearWindow();}
     const bool steady=mv&&motionGate_.stableAt(uint32_t(now-start_));
     if(!steady){weakStreak_=0;clearWindow();v_.signal=watchy::mite::Signal::Poor;}
+    if(wristBackground()&&uint32_t(now-start_)>=2000&&(!steady||diag_.windowResets||(low4k()?lowMotion_.failed(true):wristStill_.failed()))){finish(ppg::Failure::Motion,now);return;}
     if(!due)return;
     if(!mv)inc(diag_.motionMissing);
     if(!steady){inc(diag_.motionGate);if(mv)inc(diag_.motionUnsettled);}
@@ -249,7 +296,7 @@ public:
     const uint8_t n=uint8_t((unsigned(ptr[0])+32u-unsigned(ptr[2]))&31u);
     diag_.fifoMax=std::max(diag_.fifoMax,n);
     if(!n&&(status[0]&0x80u)){timing(ppg::TimingDetail::FullAmbiguous,now);return;}
-    if(n>6){timing(ppg::TimingDetail::Backlog,now);return;}
+    if(n>(rawVendor()?24:6)){timing(ppg::TimingDetail::Backlog,now);return;}
     const bool warming=uint32_t(now-start_)<2000;
     // Drain and discard the first batch after re-establishing stable motion
     // or exiting warmup. No pre-motion/pre-gain/old FIFO pair may seed a window.
@@ -257,6 +304,18 @@ public:
     if(steady){dropAfterMotion_=false;if(!warming)warmupFlush_=false;}
     if(!n){inc(diag_.fifoEmpty);if(uint32_t(now-lastData_)>100)timing(ppg::TimingDetail::NoData,now);return;}
     lastData_=now;
+#if defined(WATCHY_PPG_CAPTURE) && defined(WATCHY_PPG_BATCH)
+    // Raw engineering capture only. Drain actual FIFO pairs irrespective of
+    // motion and contact; retain time and quality flags, publish no estimate.
+    if(rawVendor()){
+      for(uint8_t j=0;j<n;){uint8_t b[24]{};const uint8_t take=std::min<uint8_t>(4,n-j);
+        if(!read(7,b,size_t(take)*6)){timing(ppg::TimingDetail::FifoRead,now,ppg::Failure::Driver);return;}
+        for(uint8_t k=0;k<take;++k)if(!capture_.addRaw(unpack(b+6*k),unpack(b+6*k+3),now,j+k,n,mv,steady)){timing(ppg::TimingDetail::Backlog,now);return;}
+        j+=take;
+      }
+      v_.phase=watchy::mite::HealthPhase::Measuring;v_.progressPct=uint8_t(std::min<uint32_t>(99u,uint32_t(now-start_)/150u));return;
+    }
+#endif
     // Drain the entire validated <=6 backlog in <=4-pair transactions.
     // The actual shared I2C owner limits a read transaction to 24 bytes.
     uint8_t bytes[36]{};
@@ -316,9 +375,10 @@ public:
         if(ir<MinSample)inc(diag_.lowIr);
         if(red>MaxSample)inc(diag_.highRed);
         if(ir>MaxSample)inc(diag_.highIr);
+        if(wristBackground()){finish(ppg::Failure::Contact,now);return;}
         clearWindow(ppg::WindowBreak::Optical);v_.signal=watchy::mite::Signal::Poor;continue;
       }
-      if(!window_.count()){windowAt_=now;irMotionQuiet_=true;anchorX_=motionX_;anchorY_=motionY_;anchorZ_=motionZ_;}
+      if(!window_.count()){windowAt_=now;irMotionQuiet_=true;wristStill_.reset();lowMotion_.reset();anchorX_=motionX_;anchorY_=motionY_;anchorZ_=motionZ_;}
       if(!window_.add(red,ir)){finish(ppg::Failure::Signal,now);return;}
 #ifdef WATCHY_PPG_CAPTURE
       capture_.admitted(traceIndex[j],uint16_t(window_.count()),irMotionQuiet_);
@@ -351,8 +411,46 @@ public:
         if(dt<9400||dt>10600){timing(dt<9400?ppg::TimingDetail::WindowShort:ppg::TimingDetail::WindowLong,now);return;}
         if(!maxStop()){finish(ppg::Failure::Driver,now);return;}
         diag_.irQuiet=irMotionQuiet_;
-        pending_=window_.estimate(diag_.quality,diag_.detail,manual_,irMotionQuiet_);
-        finish(pending_.heartRateValid&&(pending_.ratioValid||manual_)?ppg::Failure::None:ppg::Failure::Signal,now);return;
+        if(wristEstimator()){
+          // Keep coarse HR unchanged; optical R has a separate stringent gate.
+          diag_.irQuiet=low4k()?lowMotion_.eligible(true):wristStill_.eligible();
+          auto rough=low4k()?window_.estimateApproxLow4k(diag_.irQuiet):window_.estimateApprox(diag_.irQuiet);
+          if(low4k()&&rough.valid&&!lowMotion_.independent(rough.candidate,true)){rough={};diag_.irQuiet=false;}
+          diag_.quality=rough.valid?ppg::Quality::WristApprox:ppg::Quality::Period;
+          diag_.detail.stage=rough.valid?ppg::QualityStage::Complete:ppg::QualityStage::Period;
+          if(rough.valid){
+            pending_.heartRateValid=true;pending_.bpm=rough.bpm;
+            // No R from normalized or corrected motion/spectral waveforms.
+            // A stricter independent optical/beat path must pass on the same
+            // physical window, with an additional tighter motion test.
+            if(low4k()){
+              const auto optical=window_.wristOpticalCandidate(rough.bpm);
+              if(optical.valid&&lowMotion_.independent(optical.bpm,false)){
+                const auto ref=window_.oxygenReference(optical.bpm,optical.ratioMilli);
+                if(ref.ratioMilli){
+                  pending_.ratioValid=true;pending_.ratioMilli=ref.ratioMilli;
+                  pendingReference_=ref.referencePct;
+                }
+              }
+            }
+          }
+        }else{
+          // Application measurement is strict. Legacy diagnostic API preserves
+          // the separately authorized historical measurement mode.
+          if(low4k()&&purpose_==ppg::Purpose::Finger){
+            const auto exact=window_.estimateFingerLow4k();
+            diag_.irQuiet=exact.valid&&lowMotion_.independent(exact.bpm,false);
+            diag_.quality=ppg::Quality::Period;diag_.detail.stage=ppg::QualityStage::Period;
+            if(diag_.irQuiet){pending_.heartRateValid=true;pending_.bpm=exact.bpm;pending_.ratioValid=exact.ratioMilli!=0;pending_.ratioMilli=exact.ratioMilli;
+              if(exact.ratioMilli){const auto ref=window_.oxygenReference(exact.bpm,exact.ratioMilli);
+                if(ref.ratioMilli){pending_.ratioMilli=ref.ratioMilli;pendingReference_=ref.referencePct;}}
+              diag_.quality=pending_.ratioValid?ppg::Quality::Complete:ppg::Quality::HeartOnly;diag_.detail.stage=ppg::QualityStage::Complete;}
+          }else{
+            const bool weak=manual_&&purpose_==ppg::Purpose::LegacyDiagnostic;
+            pending_=window_.estimate(diag_.quality,diag_.detail,weak,irMotionQuiet_);
+          }
+        }
+        finish(pending_.heartRateValid&&(pending_.ratioValid||wristEstimator()||(low4k()&&purpose_==ppg::Purpose::Finger)||(manual_&&purpose_==ppg::Purpose::LegacyDiagnostic))?ppg::Failure::None:ppg::Failure::Signal,now);return;
       }
     }
   }
