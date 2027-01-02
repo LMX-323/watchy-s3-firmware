@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prepare a reproducible daily-only stage and optionally compile app0; never flash.
 
-Inputs are local/pinned. No network actions, device access, or experimental flags.
+Inputs are local/pinned. No network actions, device access, or experimental flags. Native steps require a verified local configuration.
 """
 import argparse
 import hashlib
@@ -32,6 +32,7 @@ def main():
     p.add_argument('--gfx', required=True, type=Path)
     p.add_argument('--work', required=True, type=Path, help='new ASCII path, no spaces')
     p.add_argument('--arduino-cli', type=Path, help='optional installed CLI 1.3.1; requires installed core 3.3.5')
+    p.add_argument('--native422-blob', type=Path, help='optional verified local BMA422 config; never publish the blob')
     p.add_argument('--config-file', type=Path, help='optional CLI configuration file')
     args = p.parse_args()
     work = args.work.resolve()
@@ -58,12 +59,14 @@ def main():
                 raise SystemExit('Unexpected archive member')
         z.extractall(inputs)
     stage = work/'stage'
-    run([sys.executable,ROOT/'stage_v013.py','--base',inputs/'watchy-firmware','--mite',args.mite.resolve(),'--gfx',args.gfx.resolve(),'--work',stage,'--daily'])
+    cmd=[sys.executable,ROOT/'stage_v013.py','--base',inputs/'watchy-firmware','--mite',args.mite.resolve(),'--gfx',args.gfx.resolve(),'--work',stage,'--daily','--ebook']
+    if args.native422_blob: cmd+=['--native422-blob',args.native422_blob.resolve()]
+    run(cmd)
     run([sys.executable,ROOT/'tests/check_daily_release.py',stage])
     # Hash only reproducible file contents, not machine-specific absolute compiler include paths.
     files = {str(f.relative_to(stage).as_posix()):sha(f) for subtree in ('Zhiyu','dep_src')
              for f in sorted((stage/subtree).rglob('*')) if f.is_file()}
-    manifest = {'profile':'daily', 'base_sha256':BASE_SHA, 'dependency_commits':PINS,
+    manifest = {'profile':'daily', 'ebook':True, 'native422':bool(args.native422_blob), 'base_sha256':BASE_SHA, 'dependency_commits':PINS,
                 'source_commit':output(['git','-C',ROOT,'rev-parse','HEAD']), 'fqbn':FQBN,
                 'files':files, 'app0_offset':'0x10000', 'app0_capacity_bytes':0x300000}
     manifest_path = work/'daily-manifest.json'
@@ -78,9 +81,10 @@ def main():
         flags=(stage/'include_flags.txt').read_text().strip()
         link=(stage/'link_flags.txt').read_text().strip()
         out=work/'compiled'
+        (stage/'Zhiyu'/'build'/'esp32.esp32.esp32s3').mkdir(parents=True,exist_ok=True)
         run(cli+['compile','--fqbn',FQBN,'--build-property',f'compiler.cpp.extra_flags={flags}',
              '--build-property',f'compiler.c.extra_flags={flags}','--build-property',f'compiler.c.elf.extra_flags={link}',
-             '--output-dir',str(out),str(stage/'Zhiyu')])
+             '--build-property',f'compiler.c.extra_flags={flags}', '--output-dir',str(out),str(stage/'Zhiyu')])
         app=out/'Zhiyu.ino.bin'
         if not 0<app.stat().st_size<=0x300000 or app.read_bytes()[0]!=0xe9:
             raise SystemExit('Unexpected app-only artifact')

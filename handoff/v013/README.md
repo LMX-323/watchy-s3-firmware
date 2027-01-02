@@ -92,3 +92,7 @@ Use stage_v013.py --daily for all daily runtimes, 11 watchfaces,
 timing/media, the empirical battery estimate and physical face picker.
 The legacy minimal build and separately requested --ppg-capture
 diagnostic mode remain available. See [daily build and acceptance](docs/daily-estimate-picker.md).
+
+### Integrated daily profile (2027-01-02)
+
+Use `prepare_daily.py --mite ... --gfx ... --work ... --native422-blob /private/bma422_config` for the full reader, verified native step runtime, USB TF maintenance, and health-history candidate. Reader is enabled by this helper. The native BMA422 configuration is not distributed here; its digest is checked by the stage. Omitting the blob does not activate the native driver. The D8B research port is not the daily estimator and must remain unactivated pending target resource and independent accuracy validation. Audio hardware interlocks are unchanged. PR12 discharge/test firmware is excluded.
