@@ -58,7 +58,7 @@ int main(){
  // and never overwrite an existing target or an unrelated partial file.
  const std::string rp="/Books/resume.txt",rh=hex(rp);
  const std::string first=data.substr(0,9),rest=data.substr(9);
- const std::string putr="PUTR "+rh+" "+std::to_string(data.size())+" "+checksum(data)+" deadbeef";
+ const std::string putr="PUTR "+rh+" "+std::to_string(data.size())+" "+checksum(data)+" deadbeef0123456789abcdef01234567";
  expect(c,putr,"TF VERIFY 0");expect(c,"CHECK","TF PREFIX 0 00000000");expect(c,"CONT 0 00000000","TF CONT OK");
  expect(c,"DATA 0 "+checksum(first)+" "+hex(first),"TF ACK 9");c.end();c.begin(0,300);
  expect(c,putr,"TF VERIFY 0");expect(c,"CHECK","TF PREFIX 9 "+checksum(first));
@@ -71,6 +71,42 @@ int main(){
  expect(c,"COMMIT","TF VERIFY 0");expect(c,"CHECK","TF COMMIT OK");
  {std::ifstream f(dir/rp.substr(1));std::string x((std::istreambuf_iterator<char>(f)),{});assert(x==data);}
  expect(c,putr,"TF ERR EXISTS");
+ // Short legacy token remains explicitly accepted to recover an old part.
+ const std::string oldp="/Books/legacy.txt",oldr="PUTR "+hex(oldp)+" "+std::to_string(data.size())+" "+checksum(data)+" deadbeef";
+ expect(c,oldr,"TF VERIFY 0");expect(c,"CHECK","TF PREFIX 0 00000000");expect(c,"ABORT","TF ABORT OK");
+ const fs::path oldfile=dir/"Books/.watchy-resume-deadbeef.part";assert(fs::exists(oldfile));
+ const std::string invalid="PUTR "+hex("/Books/bad-token.txt")+" 0 0 deadbeefZ";expect(c,invalid,"TF ERR SYNTAX/STATE");
+ // A growing part must never be appended to or published after verification;
+ // the final destination remains absent. No automatic removal of the part.
+ const std::string growp="/Books/grow.txt",growtoken="00112233445566778899aabbccddeeff";
+ const std::string growr="PUTR "+hex(growp)+" "+std::to_string(data.size())+" "+checksum(data)+" "+growtoken;
+ const fs::path growfile=dir/"Books"/(".watchy-resume-"+growtoken+".part");
+ expect(c,growr,"TF VERIFY 0");expect(c,"CHECK","TF PREFIX 0 00000000");expect(c,"CONT 0 00000000","TF CONT OK");
+ expect(c,payload,ack);expect(c,"COMMIT","TF VERIFY 0");
+ {std::ofstream o(growfile,std::ios::app|std::ios::binary);o<<"extra";}
+ expect(c,"CHECK","TF ERR VERIFY/COMMIT");assert(!fs::exists(dir/growp.substr(1))&&fs::file_size(growfile)==data.size()+5);
+ // Simulate mutation while a previously persisted prefix is still scanned.
+ {std::ofstream o(growfile,std::ios::trunc|std::ios::binary);o<<first;}
+ expect(c,growr,"TF VERIFY 0");
+ {std::ofstream o(growfile,std::ios::app|std::ios::binary);o<<"changed";}
+ expect(c,"CHECK","TF ERR RESUME CHANGED");assert(fs::file_size(growfile)==first.size()+7);
+ // Prefix spanning multiple 4096-byte checks, then resume and publish.
+ const std::string big(9000,'A'),bigp="/Books/many-checks.txt",bigr="PUTR "+hex(bigp)+" "+std::to_string(big.size())+" "+checksum(big)+" 0123456789abcdef0123456789abcdef";
+ expect(c,bigr,"TF VERIFY 0");expect(c,"CHECK","TF PREFIX 0 00000000");expect(c,"CONT 0 00000000","TF CONT OK");
+ auto sendRange=[&](size_t from,size_t to){
+   for(size_t i=from;i<to;){const std::string part=big.substr(i,std::min<size_t>(Chunk,to-i));expect(c,"DATA "+std::to_string(i)+" "+checksum(part)+" "+hex(part),"TF ACK "+std::to_string(i+part.size()));i+=part.size();}
+ };
+ sendRange(0,5001);c.end();c.begin(0,501);
+ expect(c,bigr,"TF VERIFY 0");expect(c,"CHECK","TF VERIFY 4096");expect(c,"CHECK","TF PREFIX 5001 "+checksum(big.substr(0,5001)));
+ expect(c,"CONT 5001 "+checksum(big.substr(0,5001)),"TF CONT OK");sendRange(5001,big.size());
+ expect(c,"COMMIT","TF VERIFY 0");expect(c,"CHECK","TF VERIFY 4096");expect(c,"CHECK","TF VERIFY 8192");expect(c,"CHECK","TF COMMIT OK");
+ assert(fs::file_size(dir/bigp.substr(1))==big.size());
+ // Exact archive/existing-target readback must not confirm a file growing
+ // after the original GET length was observed.
+ expect(c,"GET "+hex(bigp),"TF GET "+std::to_string(big.size()));
+ for(size_t i=0;i<big.size();){const auto part=big.substr(i,Chunk);expect(c,"READ "+std::to_string(i),"TF DATA "+std::to_string(i)+" "+checksum(part)+" "+hex(part));i+=part.size();}
+ {std::ofstream o(dir/bigp.substr(1),std::ios::app|std::ios::binary);o<<"tail";}
+ expect(c,"READ "+std::to_string(big.size()),"TF ERR READ END");assert(fs::file_size(dir/bigp.substr(1))==big.size()+4);
  c.end();c.begin(0,550);
  // Force a genuine storage short write / buffered sync failure.
  struct rlimit before{};assert(getrlimit(RLIMIT_FSIZE,&before)==0);auto lim=before;lim.rlim_cur=1;signal(SIGXFSZ,SIG_IGN);assert(setrlimit(RLIMIT_FSIZE,&lim)==0);

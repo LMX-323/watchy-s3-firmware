@@ -61,7 +61,11 @@ class Transfer:
     def open(self):
         for _ in range(8):
             try:
-                if self.request('OPEN')=='OPEN OK':return
+                if self.request('OPEN')=='OPEN OK':
+                    # New explicit maintenance client: discard any abandoned in-memory
+                    # mode, never its persisted part. The OS serial lock excludes peers.
+                    if self.request('ABORT')!='ABORT OK':raise RuntimeError('session cleanup failed')
+                    return
             except RuntimeError as e:
                 if str(e)!='ERR BUSY/USB':raise
             time.sleep(1.0)
@@ -111,34 +115,71 @@ class Transfer:
             except Exception:pass
             raise
         return size,crc,sha
-    def put_resumable(self, source, destination):
+    def verify_existing(self, source, destination, expected):
+        """An uncertain commit may already be published. Read-only full comparison."""
+        size,crc,sha=expected
+        answer=self.request(f'GET {hx(destination)}')
+        op,n=answer.split()
+        if op!='GET' or int(n)!=size:raise FileExistsError('existing target differs in length; not overwritten')
+        pos=0;remote_crc=0;remote_sha=hashlib.sha256()
+        with source.open('rb') as f:
+            while pos<size:
+                cmd=f'READ {pos}'
+                match=lambda v:v.startswith(f'DATA {pos} ')
+                try:answer=self.request(cmd,match=match)
+                except TimeoutError:answer=self.request(cmd,match=match)
+                op,n,c,data=answer.split()
+                value=bytes.fromhex(data)
+                if op!='DATA' or int(n)!=pos or not value or len(value)>CHUNK or pos+len(value)>size or int(c,16)!=binascii.crc32(value):
+                    raise RuntimeError('existing target readback CRC/offset mismatch')
+                if f.read(len(value))!=value:raise FileExistsError('existing target differs in content; not overwritten')
+                remote_crc=binascii.crc32(value,remote_crc);remote_sha.update(value);pos+=len(value)
+            if f.read(1):raise OSError('local source changed')
+        if self.request(f'READ {pos}')!=f'END {remote_crc:08x}' or remote_crc!=crc or remote_sha.hexdigest()!=sha:
+            raise FileExistsError('existing target failed exact readback; not overwritten')
+        print('  existing target is an exact verified copy; no write needed',file=sys.stderr)
+        return expected
+    def put_resumable(self, source, destination, legacy_token=False):
         """Repeat after reopening; full prefix CRC must match local source."""
         source=Path(source);size,crc,sha=file_info(source)
-        token=hashlib.sha256((destination+'\0'+sha).encode('utf-8')).hexdigest()[:8]
-        answer=self.request(f'PUTR {hx(destination)} {size} {crc:08x} {token}')
-        while answer.startswith('VERIFY '):answer=self.request('CHECK')
-        op,n,c=answer.split();pos=int(n);prefix=int(c,16)
-        if op!='PREFIX' or not 0<=pos<=size:raise RuntimeError('invalid resume prefix')
-        with source.open('rb') as f:
-            todo=pos;verified=0
-            while todo:
-                part=f.read(min(65536,todo))
-                if not part:raise OSError('local file changed')
-                verified=binascii.crc32(part,verified);todo-=len(part)
-            if verified!=prefix:raise RuntimeError('existing partial does not match source prefix; no further write')
-            print(f'  verified resume {pos:,}/{size:,}',file=sys.stderr)
-            if self.request(f'CONT {pos} {prefix:08x}')!='CONT OK':raise RuntimeError('resume authorization failed')
-            printed=pos//(1024*1024)
-            while (part:=f.read(CHUNK)):
-                cmd=f'DATA {pos} {binascii.crc32(part):08x} {part.hex()}'
-                expected=f'ACK {pos+len(part)}'
-                try:self.request(cmd,match=lambda v:v==expected)
-                except TimeoutError:self.request(cmd,match=lambda v:v==expected)
-                pos+=len(part)
-                if pos//(1024*1024)!=printed:
-                    printed=pos//(1024*1024);print(f'  upload {pos:,}/{size:,}',file=sys.stderr)
-        if pos!=size:raise OSError('local file changed')
-        self.check(self.request('COMMIT'),'COMMIT OK',size)
+        token=hashlib.sha256((destination+'\0'+sha).encode('utf-8')).hexdigest()[:8 if legacy_token else 32]
+        try:
+            try:answer=self.request(f'PUTR {hx(destination)} {size} {crc:08x} {token}')
+            except RuntimeError as err:
+                if str(err)!='ERR EXISTS':raise
+                return self.verify_existing(source,destination,(size,crc,sha))
+            last=-1
+            while answer.startswith('VERIFY '):
+                pos=int(answer.split()[1])
+                if not last<pos<=size:raise RuntimeError('invalid resume verification progress')
+                last=pos;answer=self.request('CHECK')
+            op,n,c=answer.split();pos=int(n);prefix=int(c,16)
+            if op!='PREFIX' or not 0<=pos<=size or pos<last or not 0<=prefix<=0xffffffff:raise RuntimeError('invalid resume prefix')
+            with source.open('rb') as f:
+                todo=pos;verified=0
+                while todo:
+                    part=f.read(min(65536,todo))
+                    if not part:raise OSError('local file changed')
+                    verified=binascii.crc32(part,verified);todo-=len(part)
+                if verified!=prefix:raise RuntimeError('existing partial does not match source prefix; no further write')
+                print(f'  verified resume {pos:,}/{size:,}',file=sys.stderr)
+                if self.request(f'CONT {pos} {prefix:08x}')!='CONT OK':raise RuntimeError('resume authorization failed')
+                printed=pos//(1024*1024)
+                while (part:=f.read(CHUNK)):
+                    cmd=f'DATA {pos} {binascii.crc32(part):08x} {part.hex()}'
+                    expected=f'ACK {pos+len(part)}'
+                    try:self.request(cmd,match=lambda v:v==expected)
+                    except TimeoutError:self.request(cmd,match=lambda v:v==expected)
+                    pos+=len(part)
+                    if pos//(1024*1024)!=printed:
+                        printed=pos//(1024*1024);print(f'  upload {pos:,}/{size:,}',file=sys.stderr)
+            if pos!=size:raise OSError('local file changed')
+            self.check(self.request('COMMIT'),'COMMIT OK',size)
+        except Exception:
+            # On reconnect, no stale mode. An abort never deletes or truncates a part.
+            try:self.request('ABORT',timeout=2)
+            except Exception:pass
+            raise
         return size,crc,sha
     def get(self, remote, destination):
         destination=Path(destination);part=destination.with_name(destination.name+'.watchy-part')
@@ -186,6 +227,7 @@ def main(argv=None):
     for name,fields in [('list',['directory']),('mkdir',['directory']),('put',['source','destination']),('resume',['source','destination']),('get',['source','destination']),('delete',['source','archived']),('rename',['source','destination'])]:
         a=cmds.add_parser(name)
         for field in fields:a.add_argument(field)
+        if name=='resume':a.add_argument('--legacy-token',action='store_true',help='resume an explicitly known old 32-bit-token part')
         if name in ('delete','rename'):a.add_argument('--confirm',action='store_true',help='explicit local confirmation for the exact selected file')
     args=p.parse_args(argv)
     if args.cmd in ('delete','rename') and not args.confirm:
@@ -202,7 +244,7 @@ def main(argv=None):
             for kind,n,f in t.list(args.directory):print(f'{kind}\t{n}\t{f}')
         elif args.cmd=='mkdir':t.mkdir(args.directory)
         elif args.cmd=='put':print('Verified upload',t.put(args.source,args.destination))
-        elif args.cmd=='resume':print('Verified resumable upload',t.put_resumable(args.source,args.destination))
+        elif args.cmd=='resume':print('Verified resumable upload',t.put_resumable(args.source,args.destination,args.legacy_token))
         elif args.cmd=='get':print('Verified archive',t.get(args.source,args.destination))
         elif args.cmd=='delete':print('Verified exact deletion',t.delete(args.source,args.archived,args.confirm))
         elif args.cmd=='rename':t.rename(args.source,args.destination,args.confirm)

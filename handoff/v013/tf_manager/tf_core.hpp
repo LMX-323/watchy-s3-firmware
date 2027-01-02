@@ -29,6 +29,15 @@ inline bool decode(const char*in,uint8_t*out,size_t cap,size_t&n){
 inline void encode(const uint8_t*in,size_t n,char*out){
  const char hex[]="0123456789abcdef";for(size_t i=0;i<n;i++){out[2*i]=hex[in[i]>>4];out[2*i+1]=hex[in[i]&15];}out[2*n]=0;
 }
+// New uploads use a 128-bit token; the old 32-bit form remains only for
+// explicit host recovery of previously saved parts.
+inline bool resumeToken(const char*p,char*out){
+ if(!p)return false;
+ const size_t n=strlen(p);if(n!=8&&n!=32)return false;
+ const char hex[]="0123456789abcdef";
+ for(size_t i=0;i<n;++i){const int v=nix(p[i]);if(v<0)return false;out[i]=hex[v];}
+ out[n]=0;return true;
+}
 inline bool number(const char*p,uint32_t&v,unsigned base=10){
  if(!p||!*p||*p=='+'||*p=='-')return false;
  uint64_t n=0;for(;*p;p++){int a=nix(*p);if(a<0||unsigned(a)>=base)return false;n=n*base+a;if(n>UINT32_MAX)return false;}v=uint32_t(n);return true;
@@ -99,11 +108,12 @@ private:
   mode_=m;size_=n;pos_=0;c_=~0u;wanted_=expected;return true;
  }
  template<class Out> void finishCheck(Out out){
-  bool ok=closeFile()&&pos_==size_&&(~c_)==wanted_;
+  bool eof=f_&&fgetc(f_)==EOF&&!ferror(f_);
+  bool ok=closeFile()&&eof&&pos_==size_&&(~c_)==wanted_;
   if(mode_==Mode::Verify){
    // Exclusive create plus re-read CRC/length. FAT rename may replace, so
    // check destination again immediately under our sole storage lease.
-   ok=ok&&absent(final_)&&::rename(temp_,final_)==0;
+   uint32_t actual=0;ok=ok&&regular(temp_,actual)&&actual==size_&&absent(final_)&&::rename(temp_,final_)==0;
    out(ok?"TF COMMIT OK":"TF ERR VERIFY/COMMIT");
   }else {
    uint32_t n=0;ok=ok&&regular(final_,n)&&n==size_&&::unlink(final_)==0;
@@ -122,15 +132,15 @@ public:
   char* save=nullptr;char* a[6]{};unsigned count=0;
   for(char*t=strtok_r(p," ",&save);t;t=strtok_r(nullptr," ",&save)){if(count==6){out("TF ERR SYNTAX");return;}a[count++]=t;}
   const char* op=a[0];if(!op){out("TF ERR SYNTAX");return;}
-  char rel[Path+1],path[2*Path+20],line[Chunk*2+128];uint32_t n=0,q=0,r=0;
+  char rel[Path+1],path[2*Path+20],line[Chunk*2+128],token[33];uint32_t n=0,q=0;
   if(!strcmp(op,"ABORT")&&count==1){clear();out("TF ABORT OK");return;}
   // Explicit resumable transfer: token names only a hidden temp file.
   // Never modify an existing final file. Host must confirm the exact
   // persisted prefix CRC and length before any further bytes are written.
-  if(!strcmp(op,"PUTR")&&count==5&&mode_==Mode::None&&pathHex(a[1],rel,false)&&number(a[2],n)&&n<=MaxFile&&number(a[3],q,16)&&number(a[4],r,16)&&full(rel,final_)){
+  if(!strcmp(op,"PUTR")&&count==5&&mode_==Mode::None&&pathHex(a[1],rel,false)&&number(a[2],n)&&n<=MaxFile&&number(a[3],q,16)&&resumeToken(a[4],token)&&full(rel,final_)){
    if(!absent(final_)){out("TF ERR EXISTS");return;}
    const char* slash=strrchr(final_,'/');if(!slash){out("TF ERR PATH");return;}
-   int k=snprintf(temp_,sizeof temp_,"%.*s/.watchy-resume-%08lx.part",int(slash-final_),final_,(unsigned long)r);
+   int k=snprintf(temp_,sizeof temp_,"%.*s/.watchy-resume-%s.part",int(slash-final_),final_,token);
    if(k<0||k>=int(sizeof temp_)){out("TF ERR PATH");return;}
    if(absent(temp_)){int fd=::open(temp_,O_WRONLY|O_CREAT|O_EXCL,0600);if(fd<0){out("TF ERR CREATE");return;}if(::close(fd)){out("TF ERR CREATE CLOSE");return;}}
    uint32_t actual=0;if(!regular(temp_,actual)||actual>n){out("TF ERR RESUME LENGTH");return;}
@@ -143,7 +153,9 @@ public:
    if(z&&fread(work_,1,z,f_)!=z){clear();out("TF ERR RESUME READ");return;}
    c_=crc(c_,work_,z);pos_+=z;
    if(pos_==resumeBytes_){
-    if(!closeFile()){clear();out("TF ERR RESUME CLOSE");return;}
+    const bool eof=fgetc(f_)==EOF&&!ferror(f_);
+    uint32_t actual=0;
+    if(!closeFile()||!eof||!regular(temp_,actual)||actual!=resumeBytes_){clear();out("TF ERR RESUME CHANGED");return;}
     mode_=Mode::ResumeReady;snprintf(line,sizeof line,"TF PREFIX %lu %08lx",(unsigned long)pos_,(unsigned long)(~c_));out(line);return;
    }
    snprintf(line,sizeof line,"TF VERIFY %lu",(unsigned long)pos_);out(line);return;
@@ -181,7 +193,12 @@ public:
    snprintf(line,sizeof line,"TF GET %lu",(unsigned long)n);out(line);return;
   }
   if(!strcmp(op,"READ")&&count==2&&mode_==Mode::Download&&number(a[1],n)&&n<=size_){
-   if(n==size_){if(pos_!=size_){out("TF ERR OFFSET");return;}snprintf(line,sizeof line,"TF END %08lx",(unsigned long)(~c_));out(line);clear();return;}
+   if(n==size_){
+    if(pos_!=size_){out("TF ERR OFFSET");return;}
+    const bool eof=fgetc(f_)==EOF&&!ferror(f_);uint32_t actual=0;
+    if(!closeFile()||!eof||!regular(final_,actual)||actual!=size_){clear();out("TF ERR READ END");return;}
+    snprintf(line,sizeof line,"TF END %08lx",(unsigned long)(~c_));out(line);clear();return;
+   }
    if(n!=pos_&&n!=prevPos_){out("TF ERR OFFSET");return;}
    uint8_t b[Chunk];size_t z=size_-n<sizeof b?size_-n:sizeof b;
    if(fseek(f_,long(n),SEEK_SET)||fread(b,1,z,f_)!=z){clear();out("TF ERR READ");return;}
@@ -211,7 +228,7 @@ public:
    }
    const int err=errno;closedir(d);if(!found)out(err?"TF ERR LIST":"TF LIST END");return;
   }
-  (void)r;out("TF ERR SYNTAX/STATE");
+  out("TF ERR SYNTAX/STATE");
  }
 };
 }
