@@ -353,6 +353,7 @@ void action(uint8_t mask){''')
     unsigned(qd.irTrend.quarter[0]),unsigned(qd.irTrend.quarter[1]),unsigned(qd.irTrend.quarter[2]),unsigned(qd.irTrend.quarter[3]),
     unsigned(qd.redTrend.between[0]),unsigned(qd.redTrend.between[1]),unsigned(qd.redTrend.between[2]),
     unsigned(qd.irTrend.between[0]),unsigned(qd.irTrend.between[1]),unsigned(qd.irTrend.between[2]));
+  Serial.println("PPG ALGORITHM wrist=legacy-bounded D8b_candidate_not_activated");
   Serial.printf("PPG BG interval_min=%u manual_verified=%d awake_window=%d unknown_battery_allowed=%d\\n",unsigned(ppgSchedule.interval()),ppgSchedule.verified(),healthBackgroundActive,ppgSchedule.allowUnknownBattery());''')
     edit('bool stepSafe(){return enabled', 'bool stepSafe(){return !healthRuntime.awakeRequired()&&enabled')
     edit('  lab::restoreSteps();','  lab::restoreSteps();\n  if(lab::boardOK()){lab::healthRuntime.recover(millis());lab::restoreHealthSchedule();}')
