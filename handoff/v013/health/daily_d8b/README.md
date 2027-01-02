@@ -1,4 +1,4 @@
-# Daily D8b port checkpoint (not activated)
+# Daily D8b bounded reference port (not activated)
 
 The frozen offline wrist estimator is defined by
 `wrist_statistical_d8_frozen.py`, configuration B. The selected electrical
@@ -8,35 +8,57 @@ Manual fingertip precision is a separate path. See the bounded experimental
 oxygen reference integration in `../../docs/ppg-oxygen-reference.md`. Wrist R
 remains raw-channel-derived, and no wrist SpO2 is medically calibrated.
 
-This checkpoint contains bounded portable pieces, **not an integrated
-firmware implementation**:
+This branch contains the complete raw-to-event-density research path as
+portable, bounded C++, for exact oracle comparison. It remains **unactivated**
+in daily firmware:
 
-* `event_density.hpp`: D8b count-first local event density after corrected
-  waveform/motion-reliability/spectrum feature preparation. Fixed arrays,
-  no heap allocation; 35,584 bytes of workspace at host build. It uses
-  local amplitude envelopes, observed peaks, soft shoulder/credibility
-  weights, exposure-denominator weighting, segment and spectrum blends,
-  and the frozen 0.78 quality threshold.
-* `quarter_schedule.hpp`: pure scheduling candidate: prewake 18 s before
-  each wall-clock quarter; a 2 s start tolerance, one claim per quarter,
-  no catch-up, publish only at the quarter, expire a 30-minute-old result.
-  Clock rollback disables the schedule. Nothing is enabled on the watch.
-* `wrist_reference.hpp`: an inactive D8b bridge requiring an accepted HR
-  candidate, original same-window optical pairs, independent stricter motion
-  evidence, verified configuration and confirmed sensor shutdown. It uses the
-  shared reference curve only after a separate dual-channel optical proof.
+* `raw_window.hpp`, `bandpass.hpp`: frozen D3 contiguous-contact rules, DC
+  normalization, 50 Hz SciPy-equivalent odd-padded zero-phase Butterworth
+  filter. 300--700 original, already time-aligned optical/XYZ samples only.
+* `motion_correct.hpp`: all eight frozen D2 candidate designs (including
+  none baseline); robust ridge held-out predictions, tapered block blending,
+  channel-wise reversion and fixed 98,552-byte work area. No normalized or
+  corrected signal is fed to oxygen.
+* `prepared_features.hpp`: frozen D5 residual-motion reliability, waveform
+  morphology and spectral/autocorrelation features. 50,552-byte work area.
+* `event_density.hpp`: previously ported frozen B parameters, count-first
+  weighted observed peaks with no invented beats. 35,584-byte work area.
+* `quarter_schedule.hpp`, `quarter_retention.hpp`: pure 15-minute schedule
+  candidate; prewake 18 s before wall-clock quarter, 2 s start tolerance,
+  one attempt per slot, publish only on quarter, expiry after 30 minutes,
+  independent optional raw R, RTC checksum/trust/rollback gates. Pending
+  attempts cannot be restored as completed and invalid proof yields HR-only.
+* `wrist_reference.hpp`: independent original paired-channel optical proof
+  for an accepted candidate, same-window/config readback/verified shutdown;
+  wrist references remain uncalibrated.
 
-Host smoke tests: six clean synthetic prepared waveform rates (45--165
-bpm), zero waveform/short window/nonfinite input rejection and quarter
-boundary/skip/late-result/clock-rollback tests. At 165 bpm the statistical
-rate is about 156, which exposes a shoulder-weighting bias; this test
-tolerates 10 bpm and is not accuracy validation. Python-vs-C++ numeric
-parity on the full private/local replay corpus is still required.
+Host-only commands (from this directory; Python requires NumPy/SciPy):
+```
+g++ -std=c++17 -O2 -Wall -Wextra -Werror replay_frozen.cpp -o /tmp/d8b_replay
+python compare_frozen.py --exe /tmp/d8b_replay --synthetic
+g++ -std=c++17 -O2 -Wall -Wextra -Werror test_quarter_retention.cpp -o /tmp/d8b_quarter
+/tmp/d8b_quarter
+```
 
-Remaining work before a daily release: a bounded embedded equivalent of
-the D2 held-out motion regression and D5 reliability/spectral preprocessing,
-parity tests on archived and independent data (raw logs stay local),
-system integration with the MAX30102/BMA owners and verified sleep
-retention, actual Arduino target compile, and real-device testing. Do
-not silently replace the preprocessing with an unvalidated heuristic or
-publish a medical measurement. The ordinary firmware still does not run the D8b algorithm or quarter scheduler; it uses the documented bounded legacy wrist estimate in this reference integration.
+Separate D2/D5 component parity tests and end-to-end synthetic checks use
+frozen Python, not target HR fitting. For real replay, use
+`compare_frozen.py --exe ... --npz ...` with locally held arrays
+`opt[N,2]` and `acc[N,3]` (50 Hz, ADC counts and mg, verified contiguous and
+time-aligned); repeated --npz options supported. Output only aggregate
+numeric parity/error counts; never upload private traces. These are parity
+tests, not medical validation.
+
+Deployment blockers: the full host replay has a 218,300-byte static
+work area including host input arrays. Workspaces can be reused sequentially,
+but an ESP32-S3 with no PSRAM still needs target headroom proof. At n=500,
+D2's three robust solves per block across eight candidate models require
+146,936,592 packed lower-triangle multiply-accumulates excluding factorization
+and other work. At n=700 the count is 299,944,944. Host timing cannot establish
+the ESP32 software-double compute budget or safe wake/sleep latency. A
+completed light-off readback must precede heavy analysis; the new BMA motion
+owner needs exact aligned sample proof and target runtime acceptance. Until
+that evidence exists, the production path deliberately remains the existing
+bounded legacy wrist estimator and existing opt-in periodic schedule, with
+serial status explicitly stating D8b is not activated. Never present this
+port as daily firmware using D8b; no extra wake source or clinical validity
+has been enabled.
