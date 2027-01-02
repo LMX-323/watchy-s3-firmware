@@ -21,14 +21,16 @@ int main(){
  p.health.ratioMilli=425;p.health.spo2ReferencePct=96;const auto unknown=render();
  p.health.oxygenReference=mite::OxygenReference::FingerComparison;const auto finger=render();
  assert(memcmp(unknown.data,finger.data,sizeof finger.data));
- p.health.oxygenReference=mite::OxygenReference::WristUncalibrated;p.health.cachedResult=true;const auto wrist=render();
- assert(memcmp(wrist.data,finger.data,sizeof wrist.data));
+ p.health.oxygenReference=mite::OxygenReference::WristUncalibrated;const auto wrist=render();
+ assert(!memcmp(wrist.data,finger.data,sizeof wrist.data)); // same concise reference label
+ p.health.cachedResult=true;const auto cachedWrist=render();
+ assert(memcmp(cachedWrist.data,wrist.data,sizeof wrist.data));
  p.health.ratioMilli=445;const auto out=render();p.health.spo2ReferencePct=0;const auto unob=render();
  assert(!memcmp(out.data,unob.data,sizeof out.data));
  p.health.cachedResult=false;p.health.oxygenReference=mite::OxygenReference::None;
  p.health.ratioMilli=0;const auto noRatio=render();assert(memcmp(result.data,noRatio.data,sizeof result.data));
  p.health.phase=mite::HealthPhase::Fault;p.health.signal=mite::Signal::Poor;p.health.stopRequired=true;const auto fault=render();assert(memcmp(fault.data,result.data,sizeof fault.data));
- // The stock/rounded face's existing HR/oxygen row displays only a marked
+ // The stock/rounded face's existing HR/oxygen row displays a plain numeric
  // reference; leaving the domain or expiry removes it. No new slot/face.
  p.health={};p.health.phase=mite::HealthPhase::Result;p.health.heartRateValid=true;
  p.health.sampleFresh=true;p.health.signal=mite::Signal::Good;p.health.bpm=200;
@@ -37,8 +39,13 @@ int main(){
  const bool modes[]={false,true};for(bool rounded:modes){
    watch_round::enabled()=rounded;
    p.health.oxygenReference=mite::OxygenReference::None;const auto blank=render();
-   p.health.oxygenReference=mite::OxygenReference::WristUncalibrated;const auto marked=render();
-   assert(memcmp(blank.data,marked.data,sizeof marked.data));
+   p.health.oxygenReference=mite::OxygenReference::WristUncalibrated;const auto reference=render();
+   assert(memcmp(blank.data,reference.data,sizeof reference.data));
+   // The reference uses exactly the existing numeric rendering, but never
+   // sets clinical validity; compare with a UI-only valid fixture.
+   assert(!p.health.spo2Valid);p.health.spo2Valid=true;p.health.spo2Pct=96;
+   const auto sameDigits=render();assert(!memcmp(reference.data,sameDigits.data,sizeof reference.data));
+   p.health.spo2Valid=false;p.health.spo2Pct=0;
    p.health.spo2ReferencePct=99;const auto wrong=render();assert(!memcmp(blank.data,wrong.data,sizeof blank.data));
    p.health.spo2ReferencePct=96;
  }

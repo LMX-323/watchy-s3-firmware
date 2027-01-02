@@ -37,10 +37,12 @@ are stored in this repository.
   not reused because it previously had different semantics. Manual finger
   measurements may verify the opt-in prerequisite but do not enter the
   wrist cache. The usual freshness/expiry/time-rollback checks remain.
-- The Health page labels the number “血氧参考”, with “指腹参考” or
-  “腕部未标定” and R. Missing/out-of-range R displays "--". The stock and
-  rounded faces prefix the existing oxygen slot with "~" (reference),
-  not a new slot or a changed medical-valid flag. Other faces are unchanged.
+- The Health page labels either experimental result “仅供参考” and displays
+  its R diagnostic. Internal wrist/finger provenance is retained. Missing/out-of-range R displays "--". The stock and
+  rounded faces display the reference as plain digits in the existing oxygen
+  slot as requested, not a new slot or a changed medical-valid flag. The
+  Health page continues to explicitly identify the reference. Other faces
+  are unchanged.
   `spo2Valid` and `spo2Pct` are never asserted for an experimental
   reference, and no reference is used for any medical/safety decisions.
 

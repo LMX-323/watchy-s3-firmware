@@ -24,10 +24,9 @@ def install(base, work, target):
          'char b[40],o[18];const bool hr=bpmValid(h),ox=oxygenValid(h);\n const bool ref=hr&&!ox&&!h.synthetic&&(h.oxygenReference==OxygenReference::FingerComparison||h.oxygenReference==OxygenReference::WristUncalibrated)&&h.spo2ReferencePct&&h.spo2ReferencePct==lab::spo2ref::referencePercentMilli(h.ratioMilli);')
     edit(zh,'if(ox)std::snprintf(o,sizeof o,"%u",unsigned(h.spo2Pct));',
          'if(ox||ref)std::snprintf(o,sizeof o,"%u",unsigned(ox?h.spo2Pct:h.spo2ReferencePct));')
-    edit(zh,'center("血氧",148,65,body,90);','center(ref?"血氧参考":"血氧",148,65,body,90);')
     edit(zh,'}else center(h.phase==HealthPhase::Result&&!ox?"血氧未验证":status,100,141,sm);',
          '''}else if(h.phase==HealthPhase::Result&&!ox&&h.ratioMilli){
-  const char* label=ref?(h.oxygenReference==OxygenReference::WristUncalibrated?"腕部未标定":"指腹参考"):"血氧未验证";
+  const char* label=ref?"仅供参考":"血氧未验证";
   std::snprintf(b,sizeof b,"%s R=%u.%03u",label,unsigned(h.ratioMilli/1000),unsigned(h.ratioMilli%1000));
   center(b,100,141,sm);
  }else center(h.phase==HealthPhase::Result&&!ox?"仅心率 R--":h.phase==HealthPhase::Off?"请用指腹测量":status,100,141,sm);''')
@@ -38,7 +37,7 @@ def install(base, work, target):
  if(h.cachedResult)std::snprintf(o,sizeof o,"%um",unsigned(h.sampleAgeMinutes));
  else o[0]=0;
  left(b,8,155,sm,184);if(o[0])right(o,192,155,sm,132);
- center("非医疗 仅参考",100,171,sm);''')
+ if(!ref)center("非医疗 仅参考",100,171,sm);''')
     return '-I'+str(target/'src')+' -I'+str(target)+' -DWATCHY_HEALTH_RUNTIME=1'
 
 def patch_home(work):
@@ -49,7 +48,7 @@ def patch_home(work):
         if text.count(a)!=1:raise SystemExit('health home drift: '+str(path)+': '+a[:80])
         path.write_text(text.replace(a,b))
     # Stock/rounded faces already have an HR/oxygen slot. Preserve clinical
-    # flags and geometry; prefix experimental oxygen with a compact tilde.
+    # flags and geometry; display the requested plain numeric reference.
     # Other merchant faces remain unchanged.
     home=work/'dep_src/ui/mite_theme_stockface/home.cpp'
     edit(home,'#include "../mite_theme_stockface/home.hpp"','#include "../mite_theme_stockface/home.hpp"\n#include "ppg_reference_curve.hpp"')
@@ -60,16 +59,8 @@ bool oxReference(const HealthView&h){
   (h.oxygenReference==OxygenReference::FingerComparison||h.oxygenReference==OxygenReference::WristUncalibrated)&&
   h.spo2ReferencePct&&h.spo2ReferencePct==lab::spo2ref::referencePercentMilli(h.ratioMilli);
 }''')
-    edit(home," if(c=='/')return (h+1)/3+2;", " if(c=='/')return (h+1)/3+2;\n if(c=='~')return 6;")
-    edit(home,"   afterSlash=true;\n  }else{", '''   afterSlash=true;
-  }else if(*t=='~'){
-   const int y=baseline-height/2;
-   mDisplay.drawLine(x+1,y,x+2,y-1,FOREGROUND_COLOR);
-   mDisplay.drawLine(x+3,y,x+4,y-1,FOREGROUND_COLOR);
-   p.all.add(x+1,y-1);p.all.add(x+4,y);
-  }else{''')
     edit(home,'if(oxValid(h))std::snprintf(ox,sizeof ox,"%u",unsigned(h.spo2Pct));',
-         'if(oxValid(h))std::snprintf(ox,sizeof ox,"%u",unsigned(h.spo2Pct));\n else if(oxReference(h))std::snprintf(ox,sizeof ox,"~%u",unsigned(h.spo2ReferencePct));')
+         'if(oxValid(h))std::snprintf(ox,sizeof ox,"%u",unsigned(h.spo2Pct));\n else if(oxReference(h))std::snprintf(ox,sizeof ox,"%u",unsigned(h.spo2ReferencePct));')
     edit(home,'if(!oxValid(h))p.oxygen=Ink();','if(!oxValid(h)&&!oxReference(h))p.oxygen=Ink();')
 
 def patch_entry(path):
