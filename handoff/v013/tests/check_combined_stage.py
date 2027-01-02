@@ -11,7 +11,10 @@ def once(fragment):
 once('SensorI2c sensorBus;')
 once('StepRuntime stepRuntime(sensorBus,&rtcStepPower);')
 once('PpgRuntime<SensorI2c,StepRuntime> healthRuntime(sensorBus,stepRuntime,rtcPpg);')
-once('ppgSchedule.batteryAllowed(!sleep.batteryUsbClear(),state.batteryBarsKnown,state.batteryBars)')
+if '-DWATCHY_PPG_D8B_LITE=1' in (root/'include_flags.txt').read_text():
+    once('healthgate::backgroundPower(batteryRuntime.freshPower(sleep.epoch(),!sleep.batteryUsbClear()))')
+else:
+    once('ppgSchedule.batteryAllowed(!sleep.batteryUsbClear(),state.batteryBarsKnown,state.batteryBars)')
 assert once('stepRuntime.tick(epoch,millis());stepSync(epoch);')<once('healthBackgroundTick(epoch);')<once('stepBackgroundTick(epoch);')
 assert once('(void)sleep.batteryUsbClear(); // observe RX before input drains available bytes')<once('  input();')
 assert 'if(stepRuntime.running()&&stepRuntime.backgroundRunning())stepPauseBackground();' in s

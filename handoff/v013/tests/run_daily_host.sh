@@ -28,7 +28,7 @@ done
 for f in tests/test_face_picker.cpp tests/test_settings_confirm.cpp tests/test_power_ledger.cpp tests/test_sleep.cpp tests/test_d67.cpp tests/test_ppg_background.cpp tests/test_ppg_quarter.cpp timing/tests/test_timing.cpp music/test_music.cpp music/test_m3u_compat.cpp audio_record/test_recorder.cpp time_sync/test_phone_time.cpp time_sync/test_cts_transport.cpp; do
  echo "=== $f"; g++ -std=c++17 -O2 -Wall -Wextra -I"$stage/Zhiyu" -I"$stage/dep_src" "$f" -o "$build/test"; "$build/test"
 done
-for f in tests/test_battery.cpp tests/test_battery_review.cpp tests/test_battery_runtime.cpp tests/test_battery_usb_guard.cpp tests/test_empirical_battery.cpp; do
+for f in tests/test_battery.cpp tests/test_battery_review.cpp tests/test_battery_runtime.cpp tests/test_battery_usb_guard.cpp tests/test_empirical_battery.cpp tests/test_health_coexist.cpp; do
  echo "=== $f"; g++ -std=c++17 -O2 -Wall -Wextra -Itests/battery_mock -I"$stage/Zhiyu" -I"$stage/dep_src" "$f" -o "$build/test"; "$build/test"
 done
 g++ -std=c++11 -O2 -Wall -Wextra -Imusic/mp3 music/mp3/test_mp3_stream.cpp music/mp3/dr_mp3_impl.cpp -o "$build/test"; "$build/test"

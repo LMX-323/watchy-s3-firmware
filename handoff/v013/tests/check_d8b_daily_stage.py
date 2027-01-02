@@ -22,3 +22,18 @@ assert 'WATCHY_PPG_D8B_LITE' in runtime
 assert 'd8b_lite/student_pipeline.hpp' in (root/'Zhiyu/ppg_d8b_acquisition.hpp').read_text()
 assert 'esp_deep_sleep' not in entry and 'esp_sleep_enable_' not in entry
 print('PASS staged D8B-lite selection, fresh completion time, quarter-only cache/history, safe early timer and existing wake owner')
+
+assert 'bleOwner.healthCoexist(healthRuntime.active(),healthBleGeneration)' in entry
+assert 'healthBleGeneration=bleOwner.healthGeneration();' in entry
+assert 'healthgate::backgroundPower(batteryRuntime.freshPower(sleep.epoch(),!sleep.batteryUsbClear()))' in entry
+assert '!ppgSchedule.due(sleep.epoch())&&!ppgSchedule.awaitingPublication(sleep.epoch())' in entry
+assert 'daily requires fresh valid battery evidence' in entry
+assert '&& !bleOwner.awakeRequired()' not in entry.split('bool healthAllowed()')[1].split('bool healthBackgroundAllowed()')[0]
+ble=(root/'Zhiyu/ble_runtime.hpp').read_text()
+assert 'bool awakeRequired()const{return started||unsafe;}' in ble
+assert 'healthgate::bleAllowed(started,unsafe,wanted,sync.load(),hostLost.load(),' in ble
+assert 'healthGeneration(),initialGeneration)' in ble
+assert 'bleOwner.tick(state,!healthRuntime.awakeRequired())' in entry
+assert 'if(allowBlockingStop&&started&&!unsafe&&!wanted&&quiescent.load())' in ble
+assert 'if(usb||!verifiedDeep){retained_=record(calibration(),true,j.sampleEpoch,Observation{});}' in (root/'Zhiyu/battery_runtime.hpp').read_text()
+print('PASS staged BLE health coexistence, CTS deferral, fresh battery reserve and unchanged BLE wake owner')

@@ -14,6 +14,51 @@ def install(target):
         out.mkdir()
         for f in files:
             shutil.copy2(source/folder/f,out/f)
+    shutil.copy2(source/'health_coexist.hpp',target/'health_coexist.hpp')
+    ble=target/'ble_runtime.hpp'
+    b=ble.read_text(encoding='utf-8')
+    anchor='  bool awakeRequired()const{return started||unsafe;}'
+    assert b.count(anchor)==1
+    b=b.replace(anchor,anchor+"""
+  // Separate BLE transport coexistence from its existing wake/power owner.
+  // A normal ANCS burst during acquisition does not invalidate an already
+  // authenticated link; real transport loss or a pending stop always does.
+  bool healthCoexist(bool continuing,uint32_t initialGeneration=0)const{
+    return lab::healthgate::bleAllowed(started,unsafe,wanted,sync.load(),hostLost.load(),
+      view_.ready,view_.trusted,view_.challenge,view_.fault,stopRequest.pending(),
+      notificationLink.fresh(view_.linkGeneration),hostIdle.load(),continuing,
+      healthGeneration(),initialGeneration);
+  }
+  uint32_t healthGeneration()const{return started?view_.linkGeneration:0;}
+""")
+    b=b.replace('#pragma once','#pragma once\n#include "health_coexist.hpp"',1)
+    # Controller shutdown can wait for its host task: defer that blocking
+    # lifecycle work until the optical owner has stopped/read back. Link
+    # loss still immediately invalidates the PPG session on the app tick.
+    for old,new in (
+        ('bool tick(watchy::State& state){','bool tick(watchy::State& state,bool allowBlockingStop=true){'),
+        ('if(started&&!unsafe&&!wanted&&quiescent.load()){','if(allowBlockingStop&&started&&!unsafe&&!wanted&&quiescent.load()){'),
+    ):
+        assert b.count(old)==1
+        b=b.replace(old,new)
+    ble.write_text(b,encoding='utf-8')
+    rt=target/'battery_runtime.hpp'
+    b=rt.read_text(encoding='utf-8')
+    anchor='  const Journal& journal()const{return retained_;}'
+    assert b.count(anchor)==1
+    b=b.replace(anchor,anchor+"""
+  // The active ADC journal, not UI bars, is the source of fresh power evidence.
+  Observation freshPower(uint64_t epoch,bool usbGuard)const{
+    return active_?cached(retained_,calibration(),true,epoch,usbGuard):Observation{};
+  }
+""")
+    # Warm reset may retain the sampling deadline, not authorization to reuse
+    # the old battery measurement. Only a verified deep wake or current poll
+    # may contribute admission evidence.
+    anchor='if(usb){retained_=record(calibration(),true,j.sampleEpoch,Observation{});}'
+    assert b.count(anchor)==1
+    b=b.replace(anchor,'if(usb||!verifiedDeep){retained_=record(calibration(),true,j.sampleEpoch,Observation{});}')
+    rt.write_text(b,encoding='utf-8')
     return ' -DWATCHY_PPG_D8B_LITE=1'
 
 def patch_entry(path):
@@ -24,6 +69,38 @@ def patch_entry(path):
         nonlocal s
         if s.count(a)!=1:raise SystemExit('D8B daily anchor drift: '+a[:100])
         s=s.replace(a,b)
+    edit('bool healthPowerSafe(){\n  return sleep.usbConnected()||!state.batteryBarsKnown||state.batteryBars>0;',
+         """uint32_t healthBleGeneration=0;
+bool healthPowerSafe(){
+  return sleep.usbConnected()||healthgate::manualPower(state.batteryBarsKnown,state.batteryBars,state.batteryEstimateKnown,state.batteryEstimatePct,state.batteryEstimateSaturated);""")
+    edit('      &&!bleOwner.awakeRequired()\n#endif\n#ifdef WATCHY_WIFI_RUNTIME\n      &&!wifiOwner.awakeRequired()\n#endif\n      ;\n}\nbool healthBackgroundAllowed()',
+         """      &&bleOwner.healthCoexist(healthRuntime.active(),healthBleGeneration)
+#endif
+#ifdef WATCHY_WIFI_RUNTIME
+      &&!wifiOwner.awakeRequired()
+#endif
+      ;
+}
+bool healthBackgroundAllowed()""")
+    edit('ppgSchedule.batteryAllowed(!sleep.batteryUsbClear(),state.batteryBarsKnown,state.batteryBars)',
+         'healthgate::backgroundPower(batteryRuntime.freshPower(sleep.epoch(),!sleep.batteryUsbClear()))')
+    edit('  const bool ok=healthRuntime.start(millis(),true,!bg,adc,bg?ppg::Purpose::WristBackground:ppg::Purpose::Finger);',
+         """#ifdef WATCHY_BLE_RUNTIME
+  healthBleGeneration=bleOwner.healthGeneration();
+  // Avoid launching a new CTS transaction while PPG owns the sampling window.
+  bleOwner.setPhoneTimeAllowed(false);
+#endif
+  const bool ok=healthRuntime.start(millis(),true,!bg,adc,bg?ppg::Purpose::WristBackground:ppg::Purpose::Finger);""")
+    edit('if(bleOwner.tick(state)){dirty=true;nav.reconcile(state,peripherals);}',
+         'if(bleOwner.tick(state,!healthRuntime.awakeRequired())){dirty=true;nav.reconcile(state,peripherals);}')
+    edit('timingOwner.event()==timing::Event::None&&!healthRuntime.awakeRequired()&&!stepRuntime.awakeRequired();',
+         'timingOwner.event()==timing::Event::None&&!healthRuntime.awakeRequired()&&!stepRuntime.awakeRequired()&&!ppgSchedule.due(sleep.epoch())&&!ppgSchedule.awaitingPublication(sleep.epoch());')
+    edit('else Serial.println("HEALTH BG configured; ordinary minute wakes only");',
+         'else Serial.println("HEALTH BG configured; quarter prewake, fresh battery reserve required");')
+    edit('if(ppgSchedule.setAllowUnknownBattery(on)){saveHealthSchedule();Serial.println("HEALTH BG unknown battery override updated");}',
+         'if(!on&&ppgSchedule.setAllowUnknownBattery(false)){saveHealthSchedule();Serial.println("HEALTH BG unknown battery override cleared");}')
+    edit('else Serial.println("HEALTH BG unknown battery override rejected: verified manual and 15/30min interval required");',
+         'else Serial.println("HEALTH BG unknown battery override rejected: daily requires fresh valid battery evidence");')
     edit('sleep.timeValid()&&!holdActive()&&nav.state().page==mite::Page::Home&&',
          'sleep.timeValid()&&!sleep.keysAwaiting()&&!sleep.menuBackChord()&&!holdActive()&&nav.state().page==mite::Page::Home&&')
     edit('void saveHealthSchedule(){','''bool healthDeferFrame(uint64_t epoch){
