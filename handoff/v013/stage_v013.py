@@ -103,8 +103,9 @@ if args.face == 'integrated':
         flags+=install_steps(args.work/'dep_src',target)
         patch_steps_entry(target/'Zhiyu.ino')
     if args.health_runtime:
-        from health.stage_health import install as install_health, patch_entry as patch_health_entry
+        from health.stage_health import install as install_health, patch_entry as patch_health_entry, patch_home as patch_health_home
         flags+=' '+install_health(args.base,args.work,target)
+        patch_health_home(args.work)
         patch_health_entry(target/'Zhiyu.ino')
         if args.ppg_capture: flags+=' -DWATCHY_PPG_CAPTURE=1'
     # Refresh policy must see the final navigation/settings/radio entry.

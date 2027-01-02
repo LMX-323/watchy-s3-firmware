@@ -33,6 +33,18 @@ void cache(){
  assert(deep.journal().bpm==0&&!deep.journal().ratio);
  assert(deep.configure(0,E+1820)&&!deep.interval()&&deep.verified()&&!deep.latest(E+1820).valid);
 }
+void optionalReference(){
+ Schedule s;s.restore({},false,E);assert(s.verifyManual(E,73,428,true)&&s.configure(15,E));
+ assert(s.claim(E+900)&&s.accept(E+912,80,420,true));
+ assert(s.latest(E+912).ratio==420);
+ // A fresh HR-only fuzzy result replaces the previous optical R; no stale reference.
+ assert(s.claim(E+1800)&&s.accept(E+1812,75,0,true));
+ assert(s.latest(E+1812).valid&&!s.latest(E+1812).ratio);
+ assert(!s.accept(E+1813,73,430,true)&&!s.accept(E+1813,75,10,true));
+ Schedule deep;deep.restore(s.journal(),true,E+1860);assert(deep.latest(E+1860).valid&&!deep.latest(E+1860).ratio);
+ auto old=s.journal();old.magic=0x50424732u;old.checksum=checksum(old);
+ deep.restore(old,true,E+1860);assert(!deep.interval()&&!deep.latest(E+1860).valid);
+}
 void clockFault(){
  Schedule s;s.restore({},false,E);assert(s.verifyManual(E,75,650,true));assert(s.configure(15,E));
  assert(s.claim(E+900));assert(s.accept(E+912,75,650,true));
@@ -55,4 +67,4 @@ void choices(){
  uint8_t x=0;for(unsigned i=0;i<5;i++)x=nextInterval(x,true);assert(x==0);
  x=0;for(unsigned i=0;i<5;i++)x=nextInterval(x,false);assert(x==0);
 }
-int main(){optIn();skipAndRestore();cache();clockFault();unknownBattery();choices();std::cout<<"PPG background: 6 groups PASS (manual gate, no catch-up, deep RTC, freshness, off/corruption/clock)\n";}
+int main(){optIn();skipAndRestore();cache();optionalReference();clockFault();unknownBattery();choices();std::cout<<"PPG background: 7 groups PASS (manual gate, no catch-up, deep RTC, freshness, off/corruption/clock)\n";}

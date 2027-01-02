@@ -1,10 +1,12 @@
 #pragma once
 #include "health.hpp"
+#include "ppg_wrist_spectrum.hpp"
+#include "ppg_spo2_reference.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 namespace lab { namespace ppg {
-enum class Quality:uint8_t{NotRun,Complete,Count,Contact,Drift,Perfusion,CrossCorrelation,Period,Consistency,Ratio,HeartOnly,HeartIrOnly};
+enum class Quality:uint8_t{NotRun,Complete,Count,Contact,Drift,Perfusion,CrossCorrelation,Period,Consistency,Ratio,HeartOnly,HeartIrOnly,WristApprox};
 // Quantized amplitude category only: no waveform/physiological values.
 enum class PiBand:uint8_t{Unknown,Zero,BelowWeak,Weak,Normal,High};
 // Signed relative baseline trend, quantized; zero means not evaluated.
@@ -168,6 +170,21 @@ public:
   if(std::abs(r)>rLimit)d.rejectMask|=1u;
   if(std::abs(i)>iLimit)d.rejectMask|=2u;
   return d;
+ }
+ wrist_spectrum::Result estimateApprox(bool quiet)const{return wrist_spectrum::estimate200(red_,ir_,n_,quiet);}
+ wrist_spectrum::Result estimateApproxLow4k(bool bounded)const{return wrist_spectrum::estimateLow4k(red_,ir_,n_,bounded);}
+ wrist_spectrum::FingerResult estimateFingerLow4k()const{return wrist_spectrum::estimateFinger4k(red_,ir_,n_);}
+ spo2ref::Result oxygenReference(uint16_t bpm,uint16_t spectralRatio)const{return spo2ref::estimate(red_,ir_,n_,bpm,spectralRatio);}
+ // A wrist HR candidate is intentionally more permissive than an optical R
+ // candidate. Re-evaluate the same ORIGINAL paired samples independently. A
+ // valid coarse HR or normalized/motion-corrected spectrum is never R evidence.
+ // The caller additionally verifies stricter motion independence at exact BPM
+ // and proven sensor shutdown before publishing even an experimental reference.
+ wrist_spectrum::FingerResult wristOpticalCandidate(uint16_t coarseBpm)const{
+  const auto raw=estimateFingerLow4k();
+  if(!raw.valid||!raw.ratioMilli||coarseBpm<40||coarseBpm>200||
+     std::abs(int(raw.bpm)-int(coarseBpm))>8)return {};
+  return raw;
  }
  size_t count()const{return n_;}
  void clear(){std::fill(red_,red_+Samples,0u);std::fill(ir_,ir_+Samples,0u);n_=0;}

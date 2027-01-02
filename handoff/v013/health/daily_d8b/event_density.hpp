@@ -136,7 +136,7 @@ public:
    float t=std::max(0.f,v.amp/ampref-3)/4;
    v.w=cred/std::sqrt(1+t*t)*v.shoulder;float s=0;
    int l=std::max(0,v.k-qh),u=std::min(n-1,v.k+qh);
-   for(int k=l;k<=u;k++)s+=q[k];v.q=s/(u-l+1);v.ct=v.w*v.q;total+=v.ct;
+   for(int k=l;k<=u;k++){s+=q[k];}v.q=s/(u-l+1);v.ct=v.w*v.q;total+=v.ct;
    opt+=v.opt;rep+=v.repeat;con+=clip(v.cc)*v.balance;
   }
   r.effective=qs/fs;r.count=total;r.concordance=clip(con/ne);

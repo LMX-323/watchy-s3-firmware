@@ -10,7 +10,7 @@ using lab::ppg::Failure;using watchy::mite::HealthPhase;
 namespace{
 struct Bus{
  uint8_t reg[256]{};unsigned writes=0;uint32_t n=0;bool contact=true,ambient=false,overflow=false,empty=false,wrongId=false,failRead=false,failStop=false,flat=false,drift=false,weak=false,bothWeak=false,saturated=false,failGain=false,noise=false,breakContact=false,mismatch=false,weakPulse=false,oneWeakPulse=false,veryWeakPulse=false,highPulse=false,weakMismatch=false,weakAnti=false,weakNoise=false,irOnly=false,irUnstable=false;
- int settlingShape=0;double fixtureBpm=75,fixturePhase=0,fixtureAmp=1000;
+ int settlingShape=0;double fixtureBpm=75,fixturePhase=0,fixtureAmp=1000,referenceRatio=0,referenceAmp=2100;
  bool begin(){reg[0xff]=wrongId?0:0x15;return true;}
  bool write(uint8_t a,uint8_t r,uint8_t v){assert(a==0x57);++writes;if((failStop&&r==9&&v==0x83)||(failGain&&r==0x0a&&v==0x23))return false;reg[r]=v;return true;}
  bool read(uint8_t a,uint8_t r,uint8_t*b,size_t size){
@@ -22,6 +22,7 @@ struct Bus{
    assert(reg[9]==3);const auto index=n++;double t=index/50.0;double wave=flat?0:std::sin(t*2*3.141592653589793*1.25);
    uint32_t red=contact?uint32_t(70000+1000*wave+(drift?2000*t:0)):100;
    uint32_t ir=contact?uint32_t(90000+2100*wave):100;
+   if(referenceRatio>0&&contact&&!flat){red=uint32_t(70000+referenceRatio*referenceAmp*70000/90000*wave);ir=uint32_t(90000+referenceAmp*wave);}
    if(weak||bothWeak){
      const double scale=reg[0x0a]==0x23?2.:1.;
      red=uint32_t(scale*(9000+100*wave));
@@ -76,6 +77,38 @@ void nominal(){Rig x;x.r.recover(0);assert(x.b.writes==0);assert(x.r.start(0,tru
  auto v=x.r.view();assert(v.phase==HealthPhase::Result&&v.heartRateValid&&v.bpm>=74&&v.bpm<=76&&v.sampleFresh&&!v.spo2Valid);
  assert(x.r.ratioMilli()>550&&x.r.ratioMilli()<700&&x.b.off()&&!x.m.started&&!x.r.awakeRequired()&&x.retained.armed==0);
  x.run(13020,74000);assert(!x.r.view().sampleFresh&&x.r.view().bpm==0);
+}
+void boundedReference(){
+ using lab::ppg::Purpose;using lab::ppg::AdcChoice;using watchy::mite::OxygenReference;
+ using lab::spo2ref::referencePercentMilli;
+ assert(referencePercentMilli(405)==0&&referencePercentMilli(406)==97&&referencePercentMilli(440)==96&&referencePercentMilli(441)==0);
+ assert(referencePercentMilli(0)==0&&referencePercentMilli(650)==0&&referencePercentMilli(65535)==0);
+ Rig f;f.b.referenceRatio=.425;assert(f.r.start(0,true,true,AdcChoice::Auto,Purpose::Finger));
+ assert(f.b.reg[0xa]==0x2b&&f.b.reg[8]==0x40&&f.b.reg[12]==0x26&&f.b.reg[13]==0x26);
+ f.run(20,13000);auto v=f.r.view();
+ std::fprintf(stderr,"synthetic finger hr=%u ratio=%u ref=%u failure=%u\n",unsigned(v.bpm),unsigned(v.ratioMilli),unsigned(v.spo2ReferencePct),unsigned(f.r.failure()));
+ assert(v.heartRateValid&&v.ratioMilli>=406&&v.ratioMilli<=440&&v.spo2ReferencePct==referencePercentMilli(v.ratioMilli)&&v.spo2ReferencePct);
+ assert(v.oxygenReference==OxygenReference::FingerComparison&&!v.spo2Valid&&v.spo2Pct==0&&f.b.off()&&!f.m.started);
+ f.run(13020,74000);assert(!f.r.view().sampleFresh&&!f.r.view().spo2ReferencePct&&f.r.view().oxygenReference==OxygenReference::None);
+ Rig w;w.b.referenceRatio=.425;w.b.referenceAmp=350;assert(w.r.start(0,true,false,AdcChoice::Auto,Purpose::WristBackground));
+ assert(w.b.reg[0xa]==0x0b&&w.b.reg[8]==0x40&&w.b.reg[12]==0x18&&w.b.reg[13]==0x18);
+ w.run(20,13000);v=w.r.view();
+ std::fprintf(stderr,"synthetic wrist hr=%u ratio=%u ref=%u failure=%u\n",unsigned(v.bpm),unsigned(v.ratioMilli),unsigned(v.spo2ReferencePct),unsigned(w.r.failure()));
+ assert(v.heartRateValid&&v.bpm%5==0&&v.ratioMilli>=406&&v.ratioMilli<=440&&v.spo2ReferencePct==referencePercentMilli(v.ratioMilli)&&v.spo2ReferencePct);
+ assert(v.oxygenReference==OxygenReference::WristUncalibrated&&!v.spo2Valid&&v.spo2Pct==0&&w.b.off()&&!w.m.started);
+ Rig weak;weak.b.referenceRatio=.425;weak.b.referenceAmp=25;
+ assert(weak.r.start(0,true,false,AdcChoice::Auto,Purpose::WristBackground));weak.run(20,13000);v=weak.r.view();
+ assert(v.heartRateValid&&!v.ratioMilli&&!v.spo2ReferencePct&&v.oxygenReference==OxygenReference::None&&!v.spo2Valid);
+ Rig o;o.b.referenceRatio=.65;assert(o.r.start(0,true,true,AdcChoice::Auto,Purpose::Finger));o.run(20,13000);v=o.r.view();
+ assert(v.heartRateValid&&v.ratioMilli>440&&!v.spo2ReferencePct&&v.oxygenReference==OxygenReference::None&&!v.spo2Valid);
+ Rig legacy;legacy.b.referenceRatio=.425;assert(legacy.r.start(0,true,true));legacy.run(20,13000);v=legacy.r.view();
+ assert(v.heartRateValid&&v.ratioMilli>=406&&v.ratioMilli<=440&&!v.spo2ReferencePct&&v.oxygenReference==OxygenReference::None);
+ Rig fail;fail.b.referenceRatio=.425;assert(fail.r.start(0,true,true,AdcChoice::Auto,Purpose::Finger));fail.b.failStop=true;fail.run(20,13000);
+ assert(fail.r.awakeRequired()&&fail.r.view().stopRequired&&!fail.r.view().spo2ReferencePct&&!fail.r.view().spo2Valid);
+ fail.b.failStop=false;fail.r.cancel(13100);assert(fail.b.off());
+ Rig moving;moving.b.referenceRatio=.425;moving.m.moving=true;assert(moving.r.start(0,true,false,AdcChoice::Auto,Purpose::WristBackground));moving.run(20,14000);
+ assert(!moving.r.view().heartRateValid&&!moving.r.view().spo2ReferencePct&&!moving.r.view().spo2Valid&&moving.b.off());
+ std::cout<<"PPG reference PASS: matched finger and uncalibrated wrist, bounds, old diagnostic excluded, expiry and fail-closed stop\n";
 }
 void rejection(){for(int i=0;i<4;i++){Rig x;if(i==0)x.b.contact=false;if(i==1)x.b.flat=true;if(i==2)x.m.moving=true;if(i==3)x.m.missing=true;
  assert(x.r.start(0,true));x.run(20,20020);assert(x.r.view().phase==HealthPhase::Fault&&!x.r.view().heartRateValid&&!x.r.view().spo2Valid&&x.b.off()&&!x.r.awakeRequired());}}
@@ -409,4 +442,4 @@ int main(){
 #ifdef PPG_SETTLING_COMPARE
  settlingCompare();
 #endif
- manualWrist();qualityRates();wrist();nominal();rejection();failures();startupGrace();cancel();stopFault();std::cout<<"PPG runtime: 9 groups PASS (manual weak HR only and ADC profile) (wrist gain/filter and safety); physical provenance path mocked, 75 bpm synthetic pulse, SpO2 invalid absent calibration\n";}
+ boundedReference();manualWrist();qualityRates();wrist();nominal();rejection();failures();startupGrace();cancel();stopFault();std::cout<<"PPG runtime: 10 groups PASS (manual weak HR only and ADC profile) (wrist gain/filter and safety); physical provenance path mocked, 75 bpm synthetic pulse, SpO2 invalid absent calibration\n";}
