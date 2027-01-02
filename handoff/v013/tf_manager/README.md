@@ -26,3 +26,4 @@ Native host tests use temporary files only, no real TF writes:
 Target SDK and physical transfer acceptance are independent; do not claim measured throughput/card reliability from host tests. First validate with disposable synthetic TXT via put/get/hash/explicit delete, then copy assets locally. Preserve diagnostic files until verified archive copies exist.
 
 The PC sends long command frames in 128-byte segments with short pacing gaps; this avoids the observed HWCDC receive-ring overrun during physical 384-byte payload transfers. Listing returns absolute card paths.
+Daily target reserves a 2048-byte HWCDC RX queue before Serial.begin; older 256-byte RX queues require host pacing.

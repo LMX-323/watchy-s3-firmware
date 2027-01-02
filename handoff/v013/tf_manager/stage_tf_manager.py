@@ -23,6 +23,9 @@ watchy_music::Card tfCard;
 uint32_t tfUsbSince=0;
 bool tfUsbWas=false;
 ''')
+    # Arduino-ESP32 HWCDC RX defaults to 256 bytes and discards overflow.
+    # Reserve a complete maximum TF command before starting USB CDC.
+    p('  Serial.begin(115200);','  Serial.setRxBufferSize(2048);\n  Serial.begin(115200);')
     p('void input(){','''// Explicitly opened local USB maintenance, never initialized at boot.
 bool tfOpenAllowed(){
  const auto t=millis();
