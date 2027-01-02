@@ -1,0 +1,65 @@
+#include "tf_core.hpp"
+#include <cassert>
+#include <string>
+#include <vector>
+#include <filesystem>
+#include <fstream>
+#include <sys/resource.h>
+#include <signal.h>
+using namespace watchy_tf;
+static std::string hex(const std::string&s){std::string out(s.size()*2+1,'\0');encode((const uint8_t*)s.data(),s.size(),out.data());out.pop_back();return out;}
+static std::string checksum(const std::string&s){char b[9];snprintf(b,sizeof b,"%08lx",(unsigned long)(~crc(~0u,s.data(),s.size())));return b;}
+static std::string run(Core& c,std::string cmd,uint32_t t=5){
+ std::string response;c.command(cmd.data(),t,[&](const char* s){response=s;});return response;
+}
+int main(){
+ namespace fs=std::filesystem;char tmp[]="/tmp/watchy-tf-core-XXXXXX";assert(mkdtemp(tmp));fs::path dir(tmp);
+ const std::string p="/Books/005.斗破苍穹.txt",ph=hex(p),data="Example test text, not a user book";
+ auto expect=[&](Core&c,const std::string&x,const std::string&y){auto got=run(c,x);if(got!=y)fprintf(stderr,"expected %s got %s\n",y.c_str(),got.c_str());assert(got==y);};
+ assert(!safe("/Books/../bad.txt",false));assert(!safe("/Books\\a.txt",false));assert(!safe("/Books//bad.txt",false));assert(!safe("/Books/.hidden.txt",false));assert(!safe("/Books/AUX~1.txt",false));assert(!safe("/WatchyBookState/state.bin",false));assert(!safe("/System Volume Information/foo.bin",false));assert(!safe("/Books/foo\n.txt",false));assert(safe(p.c_str(),false));assert(safe("/PPGLOG/01234567/R00.BIN",false));assert(safe("/STEPLOG/01234567/C001.BIN",false));
+ Core c(tmp);expect(c,"LIST 2f 0","TF ERR SESSION");c.begin(0,1);
+ expect(c,"MKDIR "+hex("/Books"),"TF MKDIR OK");expect(c,"MKDIR "+hex("/Books"),"TF ERR MKDIR");
+ const std::string put="PUT "+ph+" "+std::to_string(data.size())+" "+checksum(data);
+ expect(c,put,"TF PUT OK");
+ expect(c,"DATA 0 00000000 "+hex(data),"TF ERR CRC");
+ expect(c,"DATA 1 "+checksum(data)+" "+hex(data),"TF ERR OFFSET");
+ const std::string payload="DATA 0 "+checksum(data)+" "+hex(data);
+ const std::string ack="TF ACK "+std::to_string(data.size());expect(c,payload,ack);expect(c,payload,ack);
+ expect(c,"COMMIT","TF VERIFY 0");assert(!fs::exists(dir/p.substr(1)));expect(c,"CHECK","TF COMMIT OK");
+ assert(fs::exists(dir/p.substr(1)));expect(c,put,"TF ERR CREATE");
+ expect(c,"GET "+ph,"TF GET "+std::to_string(data.size()));
+ expect(c,"READ 0","TF DATA 0 "+checksum(data)+" "+hex(data));
+ expect(c,"READ 0","TF DATA 0 "+checksum(data)+" "+hex(data));
+ expect(c,"READ "+std::to_string(data.size()),"TF END "+checksum(data));
+ expect(c,"LIST "+hex("/Books")+" 0","TF ENTRY F "+std::to_string(data.size())+" "+ph);
+ expect(c,"LIST "+hex("/Books")+" 1","TF LIST END");
+ expect(c,"DEL "+ph+" "+std::to_string(data.size())+" "+checksum(data),"TF ERR SYNTAX/STATE");
+ expect(c,"DEL "+ph+" "+std::to_string(data.size())+" 00000000 CONFIRM","TF VERIFY 0");expect(c,"CHECK","TF ERR DELETE CHECK");
+ assert(fs::exists(dir/p.substr(1)));
+ expect(c,"DEL "+ph+" "+std::to_string(data.size())+" "+checksum(data)+" CONFIRM","TF VERIFY 0");
+ expect(c,"CHECK","TF DELETE OK");assert(!fs::exists(dir/p.substr(1)));
+ expect(c,put,"TF PUT OK");expect(c,payload,ack);c.end();assert(!fs::exists(dir/p.substr(1)));assert(!c.active());
+ c.begin(5,100);expect(c,put,"TF PUT OK");expect(c,payload,ack);
+ expect(c,"COMMIT","TF VERIFY 0");
+ // collision is checked again under the same exclusive storage lease.
+ {std::ofstream o(dir/p.substr(1));o<<"collision";}
+ expect(c,"CHECK","TF ERR VERIFY/COMMIT");
+ std::ifstream collision(dir/p.substr(1));std::string value;collision>>value;assert(value=="collision");collision.close();
+ fs::remove(dir/p.substr(1));
+ expect(c,put,"TF PUT OK");expect(c,payload,ack);expect(c,"COMMIT","TF VERIFY 0");
+ // Corrupt newly created transaction file before readback; target never published.
+ for(auto&f:fs::directory_iterator(dir/"Books"))if(f.path().filename()==".watchy-upload-00000084.part"){std::ofstream o(f.path(),std::ios::trunc);o<<"short";}
+ // Use size-derived current transaction instead of assuming counter; find newest part.
+ fs::path newest;for(auto&f:fs::directory_iterator(dir/"Books"))if(newest.empty()||f.path().filename()>newest.filename())newest=f.path();
+ {std::ofstream o(newest,std::ios::trunc);o<<"short";}
+ auto bad=run(c,"CHECK");assert(bad=="TF ERR READBACK"||bad=="TF ERR VERIFY/COMMIT");assert(!fs::exists(dir/p.substr(1)));
+ c.end();c.begin(0,200);
+ // Force a genuine storage short write / buffered sync failure.
+ struct rlimit before{};assert(getrlimit(RLIMIT_FSIZE,&before)==0);auto lim=before;lim.rlim_cur=1;signal(SIGXFSZ,SIG_IGN);assert(setrlimit(RLIMIT_FSIZE,&lim)==0);
+ expect(c,put,"TF PUT OK");expect(c,payload,ack);auto failed=run(c,"COMMIT");
+ assert(setrlimit(RLIMIT_FSIZE,&before)==0);assert(failed=="TF ERR SYNC/READBACK");assert(!fs::exists(dir/p.substr(1)));
+ assert(c.expired(IdleMs+10));c.end();
+ c.begin(0xfffffff0,1);assert(!c.expired(12));assert(c.expired(IdleMs+12));c.end();
+ c.begin(10,1);for(uint32_t t=10000;t<MaxMs;t+=10000)run(c,"ABORT",t);assert(c.expired(MaxMs+11));c.end();
+ fs::remove_all(dir);puts("TF native: transfer/CRC/duplicate packet/short sync/collision/path/delete/timeout/disconnect passed");
+}
