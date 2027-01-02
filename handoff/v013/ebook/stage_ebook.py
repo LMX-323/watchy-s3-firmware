@@ -10,6 +10,19 @@ def install(work):
  for n in ('ebook_core.hpp','ebook_runtime.hpp','ebook_view.hpp','ebook_font.inc'):
   shutil.copy2(here/n,target/n)
  patch(target/'audio_bus.hpp','{None,Recorder,Music}','{None,Recorder,Music,Ebook}')
+ # Reuse the exact existing native 12px Small glyphs, instead of duplicating
+ # the entire approved UI subset in the reader. Not an alternate font option.
+ zh=dep/'ui/mite_theme_zh'
+ patch(zh/'zh_text.hpp','void resetTextStats()noexcept;', 'bool ebookSharedHas(uint32_t cp)noexcept;\nbool ebookSharedGlyph(uint32_t cp,int x,int y)noexcept;\nvoid resetTextStats()noexcept;')
+ patch(zh/'zh_text.cpp','void resetTextStats()noexcept{stats={};}', """
+bool ebookSharedHas(uint32_t cp)noexcept{return lookup(Size::Small,cp).g!=nullptr;}
+bool ebookSharedGlyph(uint32_t cp,int x,int y)noexcept{
+ const auto r=lookup(Size::Small,cp);if(!r.g)return false;
+ const int cw=cp<128?8:16;
+ glyph(r,x+(cw-int(r.g->advance))/2,y+14);
+ return true;
+}
+void resetTextStats()noexcept{stats={};}""")
  nav=dep/'ui/mite_inspired/navigation.cpp'
  patch(dep/'ui/mite_inspired/mite_ui.hpp','InfoWeather, InfoCalendar, InfoLocation };','InfoWeather, InfoCalendar, InfoLocation, Ebook };')
  patch(nav,'Page::Record,Page::Storage,Page::Steps,Page::Settings};','Page::Record,Page::Storage,Page::Steps,Page::Settings,Page::Ebook};')

@@ -1,9 +1,16 @@
-Watchy Reader CJK - derived monochrome bitmap glyph subset
+Watchy Reader Pixel Extension - derived monochrome bitmap glyph subsets
+Primary font: Z Labs Pixel 12px M CN, Build_20260519.
+Copyright (c) 2023-2026, Astro_2539 (https://github.com/Astro-2539).
+Exact input SHA256: c4bf6069b8e5e31dc42c81f310afbc322c2cbc843ceba6c871358f9f1aaae033.
+Upstream: https://github.com/Astro-2539/ZLabs-Pixel-12px/releases/tag/Build_20260519 (SIL OFL 1.1).
+The original staged Watchy Grid Glyphs license and manifest are retained.
+
+Disjoint rare-character fallback only (not a selectable or complete alternate font):
 Original font: Noto Sans SC, Version 2.004-H2;hotconv 1.0.118;makeotfexe 2.5.65603.
 Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
 Exact input SHA256: a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da.
 Upstream: https://github.com/notofonts/noto-cjk ; distributed under SIL Open Font License 1.1.
-This derived bitmap subset is named Watchy Reader CJK; full TTF is not distributed.
+This derived bitmap subset is named Watchy Reader Pixel Extension; source TTFs are not distributed.
 -----------------------------------------------------------
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
 -----------------------------------------------------------

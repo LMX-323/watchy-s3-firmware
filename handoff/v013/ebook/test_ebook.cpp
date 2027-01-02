@@ -35,7 +35,7 @@ int main(int argc,char**argv){
  Reader malformed{"a\xff" "b\xe2\x82" "z\n"};Page pg;assert(page(malformed,malformed.bytes.size(),0,pg));assert(pg.rows[0].count==5&&pg.rows[0].cells[1].cp==0xfffd&&pg.rows[0].cells[3].cp==0xfffd&&pg.rows[0].cells[4].cp=='z');
  r.fail=2;assert(!page(r,r.bytes.size(),0,pg)&&pg.error);r.fail=~0u;
  Bookmark b{};b.identity=100;b.size=1000;b.seq=2;b.trail.forward(10);b.trail.forward(20);b.seal();assert(b.valid(100,1000));assert(!b.valid(101,1000));b.trail.offset=11;assert(!b.valid(100,1000));
- const auto* x=glyph(0x4e2d);assert(std::any_of(x,x+32,[](uint8_t v){return v!=0;}));assert(glyph(0x10ffff)==glyph(0xfffd));assert(glyph('A')!=glyph('B'));
+ const auto* x=pixelGlyph(0x84cb);assert(x&&std::any_of(x,x+32,[](uint8_t v){return v!=0;}));assert(!pixelGlyph(0x4e2d));assert(rareGlyph(0xfe54));assert(glyph(0x10ffff)==glyph(0xfffd));
  if(argc==2){Reader book;std::ifstream f(argv[1],std::ios::binary);book.bytes.assign(std::istreambuf_iterator<char>(f),{});assert(!book.bytes.empty());std::cout<<"public-domain book "<<book.bytes.size()<<" bytes "<<paginate(book)<<" pages\n";}
  std::cout<<"ebook core PASS\n";
 }

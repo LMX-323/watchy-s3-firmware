@@ -8,6 +8,7 @@
 namespace lab {
 inline void ebookGlyph(uint32_t cp,int x,int y){
  if(cp==32)return;
+ if(watchy::mite_zh::ebookSharedGlyph(cp,x,y))return;
  const uint8_t* bits=watchy_ebook::glyph(cp);
  for(unsigned r=0;r<16;++r)for(unsigned c=0;c<16;++c)
   if(bits[r*2+c/8]&(0x80u>>(c%8)))mDisplay.drawPixel(x+c,y+r,FOREGROUND_COLOR);
