@@ -187,6 +187,8 @@ public:
   return raw;
  }
  size_t count()const{return n_;}
+ uint32_t redAt(size_t k)const{return k<n_?red_[k]:0;}
+ uint32_t irAt(size_t k)const{return k<n_?ir_[k]:0;}
  void clear(){std::fill(red_,red_+Samples,0u);std::fill(ir_,ir_+Samples,0u);n_=0;}
  bool add(uint32_t r,uint32_t i){
   if(n_>=Samples||r>262143||i>262143)return false;

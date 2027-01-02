@@ -5,6 +5,9 @@
 #include "ui/mite_inspired/mite_ui.hpp"
 #include <cstdint>
 #include <algorithm>
+#ifdef WATCHY_PPG_D8B_LITE
+#include "ppg_d8b_acquisition.hpp"
+#endif
 #ifdef WATCHY_PPG_CAPTURE
 #include "ppg_capture.hpp"
 #endif
@@ -30,6 +33,9 @@ struct Diagnostics{
  uint8_t settleChecks=0,settleRejects=0,settleRestarts=0;ProvisionalTrend lastSettle{},lastSettleRejected{};
  bool settlingManual=false,fingerProfile=false,configVerified=false;
  uint8_t fifoConfig=0,redCurrent=0,irCurrent=0;
+#ifdef WATCHY_PPG_D8B_LITE
+ uint8_t d8bReason=0;uint16_t d8bAligned=0;float d8bMeasuredHz=0;
+#endif
 };
 }
 // Driver owns only MAX30102. Step owner handles BMA422 motion on same serial bus.
@@ -38,6 +44,11 @@ template<class Bus,class Motion>
 class PpgRuntime{
   Bus& bus_;Motion& motion_;PpgRetained& retained_;
   ppg::WristWindow window_{};
+#ifdef WATCHY_PPG_D8B_LITE
+  static_assert(ppg::D8bAcquisition::TargetPairs==ppg::WristWindow::Samples,"D8B raw optical window matches original R owner");
+  ppg::D8bAcquisition d8b_{};
+  bool rawOxygenMotionOK_=true; // strict independent original-window R gate only
+#endif
   ppg::Diagnostics diag_{};
 #ifdef WATCHY_PPG_CAPTURE
   ppgcap::Capture capture_{};
@@ -50,6 +61,13 @@ class PpgRuntime{
   ppg::Purpose purpose_=ppg::Purpose::LegacyDiagnostic;
   bool wristBackground()const{return purpose_==ppg::Purpose::WristBackground;}
   bool wristEstimator()const{return wristBackground()||purpose_==ppg::Purpose::WristTrial;}
+  bool d8bBackground()const{
+#ifdef WATCHY_PPG_D8B_LITE
+    return wristBackground();
+#else
+    return false;
+#endif
+  }
   bool active_=false,maxTouched_=false,motionTouched_=false,unsafe_=false;
   uint32_t start_=0,lastPoll_=0,lastData_=0,lastMotion_=0,result_=0,windowAt_=0,lastLoop_=0;
   bool seenMotion_=false,firstPoll_=true,firstLoop_=true,irMotionQuiet_=true,dropAfterMotion_=true,warmupFlush_=true,warmFrameSubmitted_=false;
@@ -158,6 +176,9 @@ class PpgRuntime{
     capture_.finish(now,done,m);
 #endif
     pending_={};pendingReference_=0;v_.manualStartAllowed=false;
+#ifdef WATCHY_PPG_D8B_LITE
+    d8b_.reset();rawOxygenMotionOK_=true;
+#endif
   }
   static uint32_t unpack(const uint8_t*p){return ((uint32_t(p[0])<<16)|(uint32_t(p[1])<<8)|p[2])&0x3ffffu;}
 public:
@@ -199,9 +220,13 @@ public:
 #endif
     }
     clearResult();clearWindow();pendingReference_=0;diag_={};diag_.adcChoice=adc;diag_.settlingManual=manual;
+#ifdef WATCHY_PPG_D8B_LITE
+    d8b_.reset();rawOxygenMotionOK_=true;
+#endif
     // Matched fingertip comparison: 7.6mA/4096nA/200SPS average 4.
     // Wrist: requested 4.8mA/2048nA/200SPS average 4, independent estimator.
-    // D8b is NOT active; retain bounded older wrist estimator until its port is verified.
+    // D8B-lite is explicitly selected by the release build. Legacy research
+    // fixtures without that flag retain their older isolated estimator.
     // Fixed diagnostic profiles retain their original electrical settings.
     diag_.fingerProfile=purpose==ppg::Purpose::Finger&&adc==ppg::AdcChoice::Auto;
     diag_.adcConfig=(adc==ppg::AdcChoice::Compare200Low2k||purpose==ppg::Purpose::WristBackground)?0x0b:(adc==ppg::AdcChoice::Compare200Low4k||diag_.fingerProfile)?0x2b:compare200()?0x6b:compare50()?0x63:(vendor()||diag_.fingerProfile)?VendorAdc:(adc==ppg::AdcChoice::Fixed4?AdcHighGain:AdcDefault);
@@ -265,6 +290,17 @@ public:
         if(low4k())lowMotion_.add(unsigned(change),unsigned(total),uint32_t(at-start_),x,y,z);
       }
       motionX_=x;motionY_=y;motionZ_=z;
+#ifdef WATCHY_PPG_D8B_LITE
+      if(d8bBackground()){
+        const int64_t magnitude=int64_t(x)*x+int64_t(y)*y+int64_t(z)*z;
+        if(magnitude<90000||magnitude>12250000){
+          inc(diag_.motionImplausible);diag_.d8bReason=uint8_t(ppg::D8bAcqReason::MotionRange);finish(ppg::Failure::Motion,now);return;
+        }
+        if(!d8b_.addMotion(uint32_t(at-start_),x,y,z)){
+          diag_.d8bReason=uint8_t(d8b_.reason());finish(ppg::Failure::Motion,now);return;
+        }
+      }
+#endif
       if(!motionGate_.update(a)){
         switch(motionGate_.issue()){
         case ppg::MotionIssue::Implausible:inc(diag_.motionImplausible);break;
@@ -274,13 +310,28 @@ public:
         case ppg::MotionIssue::Delta:inc(diag_.motionDelta);break;
         default:break;
         }
+#ifdef WATCHY_PPG_D8B_LITE
+        if(d8bBackground()){if(window_.count())rawOxygenMotionOK_=false;}
+        else
+#endif
         clearWindow();
       }
       seenMotion_=true;lastMotion_=at;
-    }else if(!mv){motionGate_.reset();clearWindow();}
-    const bool steady=mv&&motionGate_.stableAt(uint32_t(now-start_));
-    if(!steady){weakStreak_=0;clearWindow();v_.signal=watchy::mite::Signal::Poor;}
-    if(wristBackground()&&uint32_t(now-start_)>=2000&&(!steady||diag_.windowResets||(low4k()?lowMotion_.failed(true):wristStill_.failed()))){finish(ppg::Failure::Motion,now);return;}
+    }else if(!mv){
+      motionGate_.reset();
+      if(!d8bBackground())clearWindow();
+      else if(window_.count()||uint32_t(now-start_)>=2000){inc(diag_.motionMissing);finish(ppg::Failure::Motion,now);return;}
+    }
+    // D8B-lite uses measured continuous valid motion as a soft nuisance
+    // feature; the old stationary magnitude/delta/anchor gate remains an
+    // independent stricter raw-oxygen check, never a D8B HR veto.
+    const bool quiet=mv&&motionGate_.stableAt(uint32_t(now-start_));
+    const bool steady=d8bBackground()?mv:quiet;
+#ifdef WATCHY_PPG_D8B_LITE
+    if(d8bBackground()&&window_.count()&&!quiet)rawOxygenMotionOK_=false;
+#endif
+    if(!steady&&!d8bBackground()){weakStreak_=0;clearWindow();v_.signal=watchy::mite::Signal::Poor;}
+    if(wristBackground()&&!d8bBackground()&&uint32_t(now-start_)>=2000&&(!steady||diag_.windowResets||(low4k()?lowMotion_.failed(true):wristStill_.failed()))){finish(ppg::Failure::Motion,now);return;}
     if(!due)return;
     if(!mv)inc(diag_.motionMissing);
     if(!steady){inc(diag_.motionGate);if(mv)inc(diag_.motionUnsettled);}
@@ -378,7 +429,14 @@ public:
         if(wristBackground()){finish(ppg::Failure::Contact,now);return;}
         clearWindow(ppg::WindowBreak::Optical);v_.signal=watchy::mite::Signal::Poor;continue;
       }
-      if(!window_.count()){windowAt_=now;irMotionQuiet_=true;wristStill_.reset();lowMotion_.reset();anchorX_=motionX_;anchorY_=motionY_;anchorZ_=motionZ_;}
+      if(!window_.count()){windowAt_=now;irMotionQuiet_=true;wristStill_.reset();lowMotion_.reset();anchorX_=motionX_;anchorY_=motionY_;anchorZ_=motionZ_;
+#ifdef WATCHY_PPG_D8B_LITE
+        if(d8bBackground())rawOxygenMotionOK_=quiet;
+#endif
+      }
+#ifdef WATCHY_PPG_D8B_LITE
+      if(d8bBackground()&&!d8b_.addPair(red,ir,uint32_t(now-start_),j,n)){diag_.d8bReason=uint8_t(d8b_.reason());timing(ppg::TimingDetail::WindowLong,now);return;}
+#endif
       if(!window_.add(red,ir)){finish(ppg::Failure::Signal,now);return;}
 #ifdef WATCHY_PPG_CAPTURE
       capture_.admitted(traceIndex[j],uint16_t(window_.count()),irMotionQuiet_);
@@ -411,6 +469,32 @@ public:
         if(dt<9400||dt>10600){timing(dt<9400?ppg::TimingDetail::WindowShort:ppg::TimingDetail::WindowLong,now);return;}
         if(!maxStop()){finish(ppg::Failure::Driver,now);return;}
         diag_.irQuiet=irMotionQuiet_;
+#ifdef WATCHY_PPG_D8B_LITE
+        if(d8bBackground()){
+          // LEDs and motion hardware must be stopped and restored before
+          // running expensive research software. Stop faults publish nothing.
+          if(!motion_.motionStop()){finish(ppg::Failure::Driver,now);return;}
+          motionTouched_=false;
+          static d8blite::StudentWorkspace student{};
+          const bool profile=diag_.configVerified&&diag_.adcConfig==0x0b&&diag_.fifoConfig==0x40&&diag_.redCurrent==0x18&&diag_.irCurrent==0x18;
+          const auto out=d8b_.evaluate(student,window_,lowMotion_,profile,true,true);
+          student.scrub(); // discard transient normalized/corrected optical and motion scratch
+          diag_.d8bReason=uint8_t(out.reason);diag_.d8bAligned=out.alignedPairs;diag_.d8bMeasuredHz=out.measuredHz;
+          diag_.irQuiet=rawOxygenMotionOK_&&lowMotion_.eligible(false);
+          diag_.quality=out.valid?ppg::Quality::WristApprox:ppg::Quality::Period;
+          diag_.detail.stage=out.valid?ppg::QualityStage::Complete:ppg::QualityStage::Period;
+          if(out.valid){
+            pending_.heartRateValid=true;pending_.bpm=out.bpm;
+            // Never send a motion-corrected trace to the oxygen estimator.
+            // A valid HR alone does not imply a dual-channel optical R.
+            if(diag_.irQuiet&&out.ratioMilli){
+              pending_.ratioValid=true;pending_.ratioMilli=out.ratioMilli;
+              pendingReference_=out.referencePct;
+            }
+          }
+          finish(out.valid?ppg::Failure::None:ppg::Failure::Signal,now);return;
+        }
+#endif
         if(wristEstimator()){
           // Keep coarse HR unchanged; optical R has a separate stringent gate.
           diag_.irQuiet=low4k()?lowMotion_.eligible(true):wristStill_.eligible();

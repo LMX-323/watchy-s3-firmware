@@ -32,7 +32,7 @@ schedule=(root/'Zhiyu/step_schedule.hpp').read_text()
 assert 'StepScheduleMagic=0x53534232u' in schedule and 'j.magic!=StepScheduleMagic' in schedule
 assert 'aos_step_detect_init_profile' not in (root/'Zhiyu/aos_step_detect.c').read_text()
 assert 'if(!bg)nextManualAdc=ppg::AdcChoice::Auto;' in s
-assert 'if(healthManualActive&&v.ratioMilli)ppgSchedule.verifyManual' in s and 'if(healthBackgroundActive)ppgSchedule.accept' in s
+assert 'if(healthManualActive&&v.ratioMilli)ppgSchedule.verifyManual' in s and ('if(healthBackgroundActive)ppgSchedule.accept' in s or 'if(healthBackgroundActive)accepted=ppgSchedule.accept' in s)
 assert '(!manual&&adc!=ppg::AdcChoice::Auto)' in ppg
 # Both sensor paths still share original owner and no new wake path.
 assert s.count('SensorI2c sensorBus;')==1
