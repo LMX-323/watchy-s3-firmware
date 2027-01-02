@@ -1,3 +1,6 @@
 # Local generated Python bytecode. Do not commit working directories or private captures.
 __pycache__/
 *.py[cod]
+
+# Locally licensed BMA422 feature image; never publish
+**/native422_blob_local.hpp

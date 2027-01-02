@@ -18,6 +18,7 @@ a.add_argument('--weather-runtime',action='store_true',help='compile iPhone-only
 a.add_argument('--wifi-runtime',action='store_true',help='compile guarded real WiFi candidate, radio starts OFF')
 a.add_argument('--media-apps',action='store_true',help='candidate timer/alarm/media UI; physical audio stays hardware-locked by default; requires all daily runtimes')
 a.add_argument('--ebook',action='store_true',help='TXT ebook candidate, requires --daily')
+a.add_argument('--native422-blob',type=P,help='private hash-pinned BMA422 feature stream; enables daily native hardware counting instead of the legacy software experiment')
 a.add_argument('--daily',action='store_true',help='full integrated daily firmware with media and standard hardware safety locks')
 args=a.parse_args()
 if args.daily:
@@ -26,6 +27,7 @@ if args.daily:
 if args.ebook and not args.daily:raise SystemExit('ebook requires daily')
 if args.media_apps and (args.face!='integrated' or not all((args.ble_runtime,args.wifi_runtime,args.steps_runtime,args.health_runtime,args.weather_runtime))): raise SystemExit('media apps require integrated daily runtimes')
 
+if args.native422_blob and not args.steps_runtime:raise SystemExit('native422 requires --steps-runtime or --daily')
 if args.ppg_capture and not args.health_runtime: raise SystemExit('PPG capture requires the explicit health runtime')
 if args.health_runtime and not args.steps_runtime: raise SystemExit('Health runtime requires --steps-runtime for verified shared motion ownership')
 if (args.ble_runtime or args.wifi_runtime or args.steps_runtime or args.weather_runtime) and args.face!='integrated':
@@ -162,6 +164,11 @@ if args.face=='integrated':
 if args.face=='integrated' and args.media_apps:
     from time_sync.stage_time import install as install_time
     install_time(args.work)
+
+if args.native422_blob:
+    from steps.stage_native422 import install as install_native422, patch_entry as patch_native422_entry
+    flags+=install_native422(args.native422_blob.resolve(),target)
+    patch_native422_entry(target/'Zhiyu.ino')
 
 if args.ebook:
     from ebook.stage_ebook import install as install_ebook

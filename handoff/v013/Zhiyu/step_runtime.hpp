@@ -145,5 +145,11 @@ template<class Bus> class BasicStepRuntime {
   v.phase=unsafe_||failed_?StepsPhase::Fault:running_?StepsPhase::Counting:known()?StepsPhase::Result:StepsPhase::Off;return v;
  }
 };
+#ifndef WATCHY_NATIVE422_DAILY
 using StepRuntime=BasicStepRuntime<SensorI2c>;
+#endif
 }
+#ifdef WATCHY_NATIVE422_DAILY
+#include "native422_daily.hpp"
+namespace lab {using StepRuntime=NativeDailyStepRuntime<SensorI2c>;}
+#endif
