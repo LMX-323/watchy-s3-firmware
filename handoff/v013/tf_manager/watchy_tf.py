@@ -64,7 +64,9 @@ class Transfer:
         except (OSError,TimeoutError,RuntimeError):pass
     def list(self, directory):
         for i in range(4096):
-            answer=self.request(f'LIST {hx(directory)} {i}')
+            cmd=f'LIST {hx(directory)} {i}'
+            try:answer=self.request(cmd)
+            except TimeoutError:answer=self.request(cmd)
             if answer=='LIST END':return
             op,kind,size,name=answer.split(' ')
             if op!='ENTRY' or kind not in ('D','F'):raise RuntimeError('invalid listing response')
