@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Local USB CDC TF manager, no network, no implicit erase or overwrite."""
+import argparse
+import binascii
+import hashlib
+import os
+from pathlib import Path
+import sys
+import time
+
+CHUNK=384
+MAX_FILE=128*1024*1024
+
+def hx(path):
+    if not path.startswith('/') or '\x00' in path or '\n' in path or '\r' in path:
+        raise ValueError('use an absolute TF path, e.g. /Books/name.txt')
+    return path.encode('utf-8').hex()
+
+def file_info(path):
+    total=0; checksum=0; sha=hashlib.sha256()
+    with Path(path).open('rb') as stream:
+        while (part:=stream.read(65536)):
+            total+=len(part); checksum=binascii.crc32(part,checksum);sha.update(part)
+            if total>MAX_FILE:raise ValueError('file too large (128 MiB maximum)')
+    return total,checksum,sha.hexdigest()
+
+class Transfer:
+    def __init__(self, serial, deadline=3600):
+        self.serial=serial;self.deadline=time.monotonic()+deadline;self.buf=bytearray()
+    def request(self, command, timeout=8, match=None):
+        data=('TF '+command+'\n').encode('ascii')
+        if self.serial.write(data)!=len(data):raise OSError('short serial write')
+        until=min(time.monotonic()+timeout,self.deadline)
+        while time.monotonic()<until:
+            self.buf.extend(self.serial.read(min(4096, self.serial.in_waiting or 1)))
+            while b'\n' in self.buf:
+                line,_,rest=self.buf.partition(b'\n');self.buf=bytearray(rest)
+                if line.startswith(b'TF '):
+                    s=line[3:].rstrip(b'\r').decode('ascii',errors='strict')
+                    if s.startswith('ERR '):raise RuntimeError(s)
+                    if match is not None:
+                        if match(s):return s
+                    elif not s.startswith(('ACK ','DATA ')):return s
+            if len(self.buf)>4096:raise OSError('unterminated serial response')
+        raise TimeoutError('No TF acknowledgment; outcome may be uncertain. Inspect by listing before retrying.')
+    def open(self):
+        for _ in range(8):
+            try:
+                if self.request('OPEN')=='OPEN OK':return
+            except RuntimeError as e:
+                if str(e)!='ERR BUSY/USB':raise
+            time.sleep(1.0)
+        raise RuntimeError('Connect USB, return to acknowledged Home, turn off active Bluetooth/Wi-Fi, timers and health tests.')
+    def close(self):
+        try:self.request('CLOSE',timeout=3)
+        except (OSError,TimeoutError,RuntimeError):pass
+    def list(self, directory):
+        for i in range(4096):
+            answer=self.request(f'LIST {hx(directory)} {i}')
+            if answer=='LIST END':return
+            op,kind,size,name=answer.split(' ')
+            if op!='ENTRY' or kind not in ('D','F'):raise RuntimeError('invalid listing response')
+            yield kind,int(size),bytes.fromhex(name).decode('utf-8')
+        raise RuntimeError('Directory listing limit (4096) reached.')
+    def mkdir(self, path):
+        if self.request(f'MKDIR {hx(path)}')!='MKDIR OK':raise RuntimeError('mkdir failed')
+    def check(self, answer, success, total):
+        printed=-1
+        while answer.startswith('VERIFY '):
+            pos=int(answer.split()[1])
+            if pos//(1024*1024)!=printed:
+                printed=pos//(1024*1024);print(f'  readback {pos:,}/{total:,}',file=sys.stderr)
+            answer=self.request('CHECK')
+        if answer!=success:raise RuntimeError('unexpected verification result '+answer)
+    def put(self, source, destination):
+        source=Path(source);size,crc,sha=file_info(source)
+        if self.request(f'PUT {hx(destination)} {size} {crc:08x}')!='PUT OK':raise RuntimeError('upload refused')
+        pos=0;printed=-1
+        try:
+            with source.open('rb') as f:
+                while (part:=f.read(CHUNK)):
+                    cmd=f'DATA {pos} {binascii.crc32(part):08x} {part.hex()}'
+                    # ACK loss is safe: same offset/length/CRC is idempotent.
+                    expected=f'ACK {pos+len(part)}'
+                    match=lambda s:s==expected
+                    try:answer=self.request(cmd,match=match)
+                    except TimeoutError:answer=self.request(cmd,match=match)
+                    pos+=len(part)
+                    if answer!=f'ACK {pos}':raise RuntimeError('invalid upload offset')
+                    if pos//(1024*1024)!=printed:printed=pos//(1024*1024);print(f'  upload {pos:,}/{size:,}',file=sys.stderr)
+            if pos!=size:raise OSError('local file changed')
+            self.check(self.request('COMMIT'),'COMMIT OK',size)
+        except Exception:
+            # No implicit deletion of any file on card; incomplete part retained, target not overwritten.
+            try:self.request('ABORT',timeout=2)
+            except Exception:pass
+            raise
+        return size,crc,sha
+    def get(self, remote, destination):
+        destination=Path(destination);part=destination.with_name(destination.name+'.watchy-part')
+        if destination.exists() or part.exists():raise FileExistsError('refusing overwrite of local target or partial')
+        answer=self.request(f'GET {hx(remote)}')
+        op,size=answer.split();size=int(size)
+        if op!='GET' or not 0<=size<=MAX_FILE:raise RuntimeError('invalid download length')
+        pos=0;crc=0;sha=hashlib.sha256();printed=-1
+        try:
+            with part.open('xb') as f:
+                while pos<size:
+                    cmd=f'READ {pos}'
+                    match=lambda s:s.startswith(f'DATA {pos} ')
+                    try:answer=self.request(cmd,match=match)
+                    except TimeoutError:answer=self.request(cmd,match=match)
+                    op,n,c,data=answer.split()
+                    value=bytes.fromhex(data)
+                    if op!='DATA' or int(n)!=pos or not value or len(value)>CHUNK or pos+len(value)>size or int(c,16)!=binascii.crc32(value):raise RuntimeError('download CRC or offset mismatch')
+                    if f.write(value)!=len(value):raise OSError('short local write')
+                    pos+=len(value);crc=binascii.crc32(value,crc);sha.update(value)
+                    if pos//(1024*1024)!=printed:printed=pos//(1024*1024);print(f'  download {pos:,}/{size:,}',file=sys.stderr)
+                if self.request(f'READ {pos}')!=f'END {crc:08x}':raise RuntimeError('end-to-end CRC mismatch')
+                f.flush();os.fsync(f.fileno())
+            if file_info(part)!=(size,crc,sha.hexdigest()):raise OSError('local readback mismatch')
+            # Hardlink gives atomic exclusive publication on Windows NTFS and local POSIX.
+            # Keep partial intact if unsupported; never replace existing destination.
+            os.link(part,destination);part.unlink()
+        except Exception:
+            try:self.request('ABORT',timeout=2)
+            except Exception:pass
+            raise
+        return size,crc,sha.hexdigest()
+    def delete(self, remote, archived, confirmed=False):
+        if not confirmed:raise PermissionError('explicit deletion confirmation required')
+        size,crc,sha=file_info(archived)
+        self.check(self.request(f'DEL {hx(remote)} {size} {crc:08x} CONFIRM'),'DELETE OK',size)
+        return size,crc,sha
+    def rename(self, source, dest, confirmed=False):
+        if not confirmed:raise PermissionError('explicit rename confirmation required')
+        if self.request(f'RENAME {hx(source)} {hx(dest)} CONFIRM')!='RENAME OK':raise RuntimeError('rename not confirmed')
+
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--port',required=True)
+    cmds=p.add_subparsers(dest='cmd',required=True)
+    for name,fields in [('list',['directory']),('mkdir',['directory']),('put',['source','destination']),('get',['source','destination']),('delete',['source','archived']),('rename',['source','destination'])]:
+        a=cmds.add_parser(name)
+        for field in fields:a.add_argument(field)
+        if name in ('delete','rename'):a.add_argument('--confirm',action='store_true',help='explicit local confirmation for the exact selected file')
+    args=p.parse_args(argv)
+    if args.cmd in ('delete','rename') and not args.confirm:
+        p.error('destructive command requires --confirm; delete also requires an already verified local archive file')
+    try:import serial
+    except ImportError:p.error('install pyserial first: python -m pip install pyserial')
+    ser=serial.Serial()
+    ser.port=args.port;ser.baudrate=115200;ser.dtr=False;ser.rts=False;ser.timeout=.12;ser.write_timeout=5
+    ser.open()
+    t=Transfer(ser)
+    try:
+        time.sleep(.5);ser.reset_input_buffer();t.open()
+        if args.cmd=='list':
+            for kind,n,f in t.list(args.directory):print(f'{kind}\t{n}\t{f}')
+        elif args.cmd=='mkdir':t.mkdir(args.directory)
+        elif args.cmd=='put':print('Verified upload',t.put(args.source,args.destination))
+        elif args.cmd=='get':print('Verified archive',t.get(args.source,args.destination))
+        elif args.cmd=='delete':print('Verified exact deletion',t.delete(args.source,args.archived,args.confirm))
+        elif args.cmd=='rename':t.rename(args.source,args.destination,args.confirm)
+    finally:t.close();ser.close()
+
+if __name__=='__main__':main()
