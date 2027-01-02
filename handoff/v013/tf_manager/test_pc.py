@@ -16,7 +16,7 @@ class Fake:
         cmd=self.pending.decode().strip().split();self.pending=b'';op=cmd[1]
         if op=='OPEN':ans='OPEN OK'
         elif op=='CLOSE':ans='CLOSE OK'
-        elif op=='GET':ans=f'GET {len(self.data)}'
+        elif op=='GET':self.responses+=b'TF LIST END\n';ans=f'GET {len(self.data)}'
         elif op=='READ':
             i=int(cmd[2]);b=self.data[i:i+CHUNK]
             if b:ans=f'DATA {i} {binascii.crc32(b):08x} {b.hex()}'

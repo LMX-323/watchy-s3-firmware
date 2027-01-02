@@ -31,6 +31,13 @@ class Transfer:
     def __init__(self, serial, deadline=3600):
         self.serial=serial;self.deadline=time.monotonic()+deadline;self.buf=bytearray()
     def request(self, command, timeout=8, match=None):
+        op=command.split(' ',1)[0]
+        # Only consume a reply belonging to the current operation. Late LIST
+        # END/ACK responses must never be interpreted as a GET length.
+        accepted={'OPEN':('OPEN OK',),'CLOSE':('CLOSE OK',),'LIST':('ENTRY ','LIST END'),
+                  'GET':('GET ',),'PUT':('PUT OK',),'COMMIT':('VERIFY ','COMMIT OK'),
+                  'CHECK':('VERIFY ','COMMIT OK','DELETE OK'),'DEL':('VERIFY ',),
+                  'READ':('END ',),'MKDIR':('MKDIR OK',),'RENAME':('RENAME OK',),'ABORT':('ABORT OK',)}
         data=('TF '+command+'\n').encode('ascii')
         if len(data)>USB_SEGMENT:
             for offset in range(0,len(data),USB_SEGMENT):
@@ -48,7 +55,7 @@ class Transfer:
                     if s.startswith('ERR '):raise RuntimeError(s)
                     if match is not None:
                         if match(s):return s
-                    elif not s.startswith(('ACK ','DATA ')):return s
+                    elif any(s.startswith(v) for v in accepted.get(op,())):return s
             if len(self.buf)>4096:raise OSError('unterminated serial response')
         raise TimeoutError('No TF acknowledgment; outcome may be uncertain. Inspect by listing before retrying.')
     def open(self):
@@ -64,9 +71,7 @@ class Transfer:
         except (OSError,TimeoutError,RuntimeError):pass
     def list(self, directory):
         for i in range(4096):
-            cmd=f'LIST {hx(directory)} {i}'
-            try:answer=self.request(cmd)
-            except TimeoutError:answer=self.request(cmd)
+            answer=self.request(f'LIST {hx(directory)} {i}')
             if answer=='LIST END':return
             op,kind,size,name=answer.split(' ')
             if op!='ENTRY' or kind not in ('D','F'):raise RuntimeError('invalid listing response')
